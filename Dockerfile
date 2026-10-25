@@ -1,11 +1,16 @@
-# Docker-образ фронтенда treviewer: nginx раздаёт статику и проксирует /api на бэкенд.
-FROM nginx:1.27-alpine
+# Docker-образ фронтенда treviewer: nginx без root раздаёт статику и проксирует /api на бэкенд.
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 
 # Адрес бэкенда, на который проксируются /api/ и /health. Переопределяется при запуске:
 #   docker run -e API_UPSTREAM=http://host.docker.internal:9999 ...
 ENV API_UPSTREAM=http://host.docker.internal:9999
 
-COPY docker/default.conf.template /etc/nginx/templates/default.conf.template
-COPY index.html app.js config.js styles.css /usr/share/nginx/html/
+COPY --chown=101:101 docker/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --chown=101:101 index.html app.js config.js styles.css hyena.svg /usr/share/nginx/html/
 
-EXPOSE 80
+USER 101
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1

@@ -68,7 +68,8 @@
 index.html                  разметка и Content-Security-Policy
 config.js                   настройки, которые меняются под окружение
 app.js                      всё приложение: API-клиент, роутинг, страницы, модальные окна
-styles.css                  стили, темы, адаптивность
+styles.css                  стили, темы, анимации, адаптивность
+hyena.svg                   маскот-гиена (favicon)
 Dockerfile                  образ nginx со статикой и прокси /api
 docker/default.conf.template  конфиг nginx (адрес API подставляется из API_UPSTREAM)
 tests/                      unit-тесты на node:test + jsdom
@@ -120,7 +121,7 @@ window.TREVIEWER_CONFIG = Object.freeze({
 
 ```bash
 docker build -t treviewer-front .
-docker run --rm -p 4173:80 -e API_UPSTREAM=http://host.docker.internal:8080 treviewer-front
+docker run --rm -p 4173:8080 -e API_UPSTREAM=http://host.docker.internal:8080 treviewer-front
 ```
 
 Откройте <http://localhost:4173>. На Linux добавьте `--add-host=host.docker.internal:host-gateway`.
@@ -142,14 +143,14 @@ python -m http.server 4173
 
 ## Запуск в Docker
 
-Образ — `nginx:alpine` со статикой. Адрес API задаётся переменной `API_UPSTREAM`.
+Образ — `nginx-unprivileged:alpine` (без root, порт 8080, healthcheck) со статикой. Адрес API задаётся переменной `API_UPSTREAM`.
 
 ```bash
 docker build -t treviewer-front:latest .
 docker run -d --name treviewer-front \
   -e API_UPSTREAM=http://host.docker.internal:9999 \
   --add-host=host.docker.internal:host-gateway \
-  -p 127.0.0.1:8081:80 \
+  -p 127.0.0.1:8081:8080 \
   --restart unless-stopped \
   treviewer-front:latest
 ```
@@ -164,7 +165,7 @@ docker run -d --name treviewer-front \
 ```bash
 docker load -i treviewer-front-v1.0.N.tar
 docker run -d --name treviewer-front -e API_UPSTREAM=http://host.docker.internal:9999 \
-  --add-host=host.docker.internal:host-gateway -p 127.0.0.1:8081:80 treviewer-front:latest
+  --add-host=host.docker.internal:host-gateway -p 127.0.0.1:8081:8080 treviewer-front:latest
 ```
 
 Перед контейнером ставится reverse proxy с HTTPS (Apache/nginx/Caddy), который проксирует весь домен
@@ -172,18 +173,18 @@ docker run -d --name treviewer-front -e API_UPSTREAM=http://host.docker.internal
 
 ## Деплой на сервер (Apache / nginx)
 
-Можно обойтись без Docker: залить 4 файла в папку сайта и настроить прокси `/api`.
+Можно обойтись без Docker: залить 5 файлов в папку сайта и настроить прокси `/api`.
 
 ### 1. Скопировать файлы
 
 В релизе есть архив `treviewer-front-static-v1.0.N.tar.gz`, или скопируйте файлы из репозитория:
 
 ```bash
-scp index.html app.js config.js styles.css user@server:/var/www/treviewer/
+scp index.html app.js config.js styles.css hyena.svg user@server:/var/www/treviewer/
 ssh user@server "chown -R www-data:www-data /var/www/treviewer"
 ```
 
-Ничего, кроме этих четырёх файлов, на сервер класть не нужно.
+Ничего, кроме этих пяти файлов, на сервер класть не нужно.
 
 ### 2а. Apache
 

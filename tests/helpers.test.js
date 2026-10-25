@@ -73,8 +73,8 @@ test("currentRoute and titleForRoute", () => {
         ["#/movie/258687", { kind: "movie", id: 258687 }, "Фильм — treviewer"],
         ["#/favorites", { kind: "favorites" }, "Моё кино — treviewer"],
         ["#/profile", { kind: "profile" }, "Профиль — treviewer"],
-        ["#/movie/0", { kind: "catalog" }, "treviewer — кино, которое остаётся с тобой"],
-        ["", { kind: "catalog" }, "treviewer — кино, которое остаётся с тобой"],
+        ["#/movie/0", { kind: "catalog" }, "treviewer"],
+        ["", { kind: "catalog" }, "treviewer"],
     ];
 
     for (const [hash, route, title] of cases) {

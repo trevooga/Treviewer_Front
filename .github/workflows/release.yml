@@ -43,7 +43,7 @@ jobs:
 
       - name: Smoke test image
         run: |
-          docker run -d --name smoke --add-host=host.docker.internal:host-gateway -p 8080:80 "${IMAGE}:latest"
+          docker run -d --name smoke --add-host=host.docker.internal:host-gateway -p 8080:8080 "${IMAGE}:latest"
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
           curl -fs http://127.0.0.1:8080/ | grep -q "treviewer"
           curl -fs http://127.0.0.1:8080/config.js | grep -q "kinodivbox"
@@ -53,7 +53,7 @@ jobs:
         run: docker save -o "${IMAGE}-${VERSION}.tar" "${IMAGE}:latest" "${IMAGE}:${VERSION}"
 
       - name: Package static files
-        run: tar -czf "${IMAGE}-static-${VERSION}.tar.gz" index.html app.js config.js styles.css
+        run: tar -czf "${IMAGE}-static-${VERSION}.tar.gz" index.html app.js config.js styles.css hyena.svg
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2

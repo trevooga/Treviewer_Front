@@ -791,7 +791,7 @@ function titleForRoute(route) {
         return "Профиль — treviewer";
     }
 
-    return "treviewer — кино, которое остаётся с тобой";
+    return "treviewer";
 }
 
 async function navigate() {
@@ -844,6 +844,71 @@ async function navigate() {
     return renderCatalog();
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// Силуэт гиены — маскот treviewer. Хвост и глаз отдельными элементами, чтобы их анимировать.
+const HYENA_BODY =
+    "M16 64 Q11 63 11 57 Q11 50 18 48 L30 43 Q36 39 42 38 Q38 26 44 22 Q52 " +
+    "20 52 30 L56 30 Q56 22 62 22 Q68 24 64 34 L68 30 L71 23 L74 28 L78 19 " +
+    "L81 25 L85 17 L88 23 L92 16 L95 21 L99 20 Q122 24 146 44 Q156 52 160 5" +
+    "8 Q164 68 158 80 L162 108 Q164 112 158 112 L154 112 L150 88 L146 86 L1" +
+    "46 108 Q148 112 142 112 L138 112 L136 88 Q120 82 104 80 L100 84 L100 1" +
+    "08 Q102 112 96 112 L92 112 L88 84 L84 84 L84 108 Q86 112 80 112 L76 11" +
+    "2 L74 80 Q66 72 62 64 Q52 67 40 68 L24 68 Q18 68 16 64 Z";
+
+const HYENA_TAIL =
+    "M158 56 Q170 58 172 70 Q173 78 166 80 Q166 70 156 62 Z";
+
+// Пятна на спине и боках: [cx, cy, r].
+const HYENA_SPOTS = [
+    [86, 44, 2.6], [100, 34, 3], [112, 46, 3.2], [126, 40, 2.4],
+    [100, 60, 2.8], [120, 62, 2.4], [136, 54, 2.6], [148, 66, 2.2],
+];
+
+function svgNode(tag, attrs = {}) {
+    const element =
+        document.createElementNS(SVG_NS, tag);
+
+    Object.entries(attrs).forEach(
+        ([name, value]) =>
+            element.setAttribute(name, String(value))
+    );
+
+    return element;
+}
+
+function createHyena(variant = "hero") {
+    const svg =
+        svgNode("svg", {
+            class: `hyena hyena-${variant}`,
+            viewBox: "0 0 200 120",
+            "aria-hidden": "true",
+            focusable: "false",
+        });
+
+    svg.append(
+        svgNode("path", {
+            class: "hyena-tail",
+            d: HYENA_TAIL,
+        }),
+        svgNode("path", {
+            class: "hyena-body",
+            d: HYENA_BODY,
+        }),
+        ...HYENA_SPOTS.map(([cx, cy, r]) =>
+            svgNode("circle", { class: "hyena-spot", cx, cy, r })
+        ),
+        svgNode("circle", {
+            class: "hyena-eye",
+            cx: 38,
+            cy: 47,
+            r: 1.9,
+        })
+    );
+
+    return svg;
+}
+
 function createHero() {
     const hero =
         node("section", {
@@ -851,41 +916,17 @@ function createHero() {
         });
 
     hero.append(
-        node("div", {
-            className: "hero-orb",
-            attrs: {
-                "aria-hidden": "true",
-            },
-        })
+        createHyena()
     );
 
     const copy =
-        node("div");
+        node("div", {
+            className: "hero-copy-block",
+        });
 
     copy.append(
-        node("p", {
-            className: "eyebrow",
-            text: "Кино начинается здесь",
-        })
-    );
-
-    const h1 =
-        node("h1");
-
-    h1.append(
-        "Находите фильмы, ",
-        node("em", {
-            text: "которые не отпускают",
-        }),
-        "."
-    );
-
-    copy.append(
-        h1,
-
-        node("p", {
-            className: "hero-copy",
-            text: "Без бесконечных списков. Сохраняйте любимое, обсуждайте истории и включайте кино в один клик.",
+        node("h1", {
+            text: "Что посмотрим?",
         })
     );
 
@@ -1057,31 +1098,14 @@ function createFilters() {
                 )
             );
 
+    const maxYear =
+        new Date().getFullYear() + 2;
+
     const yearFrom =
-        filterInput(
-            "От",
-            "number",
-            state.filters.yearFrom,
-            1888,
-            new Date().getFullYear() + 2,
-            (v) => {
-                state.filters.yearFrom =
-                    v;
-            }
-        );
+        filterInput("yearFrom", "От", { min: 1888, max: maxYear });
 
     const yearTo =
-        filterInput(
-            "До",
-            "number",
-            state.filters.yearTo,
-            1888,
-            new Date().getFullYear() + 2,
-            (v) => {
-                state.filters.yearTo =
-                    v;
-            }
-        );
+        filterInput("yearTo", "До", { min: 1888, max: maxYear });
 
     addGroup(
         "Год выпуска",
@@ -1098,32 +1122,10 @@ function createFilters() {
     );
 
     const ratingFrom =
-        filterInput(
-            "От",
-            "number",
-            state.filters.ratingFrom,
-            0,
-            10,
-            (v) => {
-                state.filters.ratingFrom =
-                    v;
-            },
-            "0.1"
-        );
+        filterInput("ratingFrom", "От", { min: 0, max: 10, step: "0.1" });
 
     const ratingTo =
-        filterInput(
-            "До",
-            "number",
-            state.filters.ratingTo,
-            0,
-            10,
-            (v) => {
-                state.filters.ratingTo =
-                    v;
-            },
-            "0.1"
-        );
+        filterInput("ratingTo", "До", { min: 0, max: 10, step: "0.1" });
 
     addGroup(
         "Рейтинг Кинопоиска",
@@ -1296,39 +1298,31 @@ function createFilters() {
     return panel;
 }
 
-function filterInput(
-    label,
-    type,
-    value,
-    min,
-    max,
-    set,
-    step
-) {
+// Числовое поле фильтра, привязанное к state.filters[key].
+function filterInput(key, label, { min, max, step = 1 }) {
     return node("input", {
-        type,
+        type: "number",
 
-        value,
+        value: state.filters[key],
 
         placeholder: label,
 
         attrs: {
             min,
             max,
-            step: step || 1,
+            step,
             "aria-label": label,
         },
 
         on: {
             change: (e) => {
-                set(
+                state.filters[key] =
                     cleanNumericInput(
                         e.target.value,
                         min,
                         max,
                         step
-                    )
-                );
+                    );
             },
         },
     });
@@ -1593,7 +1587,7 @@ async function renderCatalog() {
             },
             [
                 node("h2", {
-                    text: "Выбор для вечера",
+                    text: "Каталог",
                 }),
 
                 node("span", {
@@ -1659,99 +1653,123 @@ function createSkeletons(count) {
     );
 }
 
+function filterNumber(value) {
+    return value === "" ? 0 : Number(value);
+}
+
+function isValidYear(year) {
+    return !year || (Number.isInteger(year) && year > 0);
+}
+
+function isValidRating(rating) {
+    return Number.isFinite(rating) && rating >= 0 && rating <= 10;
+}
+
+function isOrderedRange(from, to) {
+    return !from || !to || from <= to;
+}
+
 function validateSearchFilters() {
-    const f =
-        state.filters;
+    const f = state.filters;
 
-    const yearFrom =
-        f.yearFrom === ""
-            ? 0
-            : Number(f.yearFrom);
+    const yearFrom = filterNumber(f.yearFrom);
+    const yearTo = filterNumber(f.yearTo);
+    const ratingFrom = filterNumber(f.ratingFrom);
+    const ratingTo = filterNumber(f.ratingTo);
 
-    const yearTo =
-        f.yearTo === ""
-            ? 0
-            : Number(f.yearTo);
+    const yearsValid =
+        isValidYear(yearFrom) &&
+        isValidYear(yearTo) &&
+        isOrderedRange(yearFrom, yearTo);
 
-    const ratingFrom =
-        f.ratingFrom === ""
-            ? 0
-            : Number(f.ratingFrom);
-
-    const ratingTo =
-        f.ratingTo === ""
-            ? 0
-            : Number(f.ratingTo);
-
-    if (
-        (
-            yearFrom &&
-            (
-                !Number.isInteger(
-                    yearFrom
-                ) ||
-                yearFrom < 0
-            )
-        ) ||
-        (
-            yearTo &&
-            (
-                !Number.isInteger(
-                    yearTo
-                ) ||
-                yearTo < 0
-            )
-        ) ||
-        (
-            yearFrom &&
-            yearTo &&
-            yearFrom > yearTo
-        )
-    ) {
-        throw new ApiError(
-            "Проверьте диапазон годов."
-        );
+    if (!yearsValid) {
+        throw new ApiError("Проверьте диапазон годов.");
     }
 
-    if (
-        ![
-            ratingFrom,
-            ratingTo,
-        ].every(
-            (value) =>
-                Number.isFinite(
-                    value
-                ) &&
-                value >= 0 &&
-                value <= 10
-        ) ||
-        (
-            ratingFrom &&
-            ratingTo &&
-            ratingFrom > ratingTo
-        )
-    ) {
-        throw new ApiError(
-            "Проверьте диапазон рейтинга от 0 до 10."
-        );
+    const ratingsValid =
+        isValidRating(ratingFrom) &&
+        isValidRating(ratingTo) &&
+        isOrderedRange(ratingFrom, ratingTo);
+
+    if (!ratingsValid) {
+        throw new ApiError("Проверьте диапазон рейтинга от 0 до 10.");
     }
+}
+
+// Параметры поиска: при текстовом запросе Кинопоиск игнорирует фильтры, поэтому шлём только query.
+const SEARCH_FILTER_PARAMS = [
+    ["yearFrom", "year_from"],
+    ["yearTo", "year_to"],
+    ["ratingFrom", "rating_from"],
+    ["ratingTo", "rating_to"],
+    ["type", "type"],
+    ["sort", "sort"],
+];
+
+function buildSearchParams(filters) {
+    const params = new URLSearchParams();
+    const query = String(filters.query || "");
+
+    if (query) {
+        params.set("query", query);
+    }
+
+    params.set("page", String(filters.page));
+    params.set("limit", String(filters.limit));
+
+    if (query) {
+        return params;
+    }
+
+    SEARCH_FILTER_PARAMS.forEach(([key, name]) => {
+        if (filters[key]) {
+            params.set(name, filters[key]);
+        }
+    });
+
+    filters.genre.forEach((value) => params.append("genre", value));
+    filters.country.forEach((value) => params.append("country", value));
+
+    return params;
+}
+
+function isCatalogActive(force) {
+    return force || currentRoute().kind === "catalog";
+}
+
+function renderSearchError(grid, error) {
+    clear(grid);
+
+    grid.append(
+        node("div", {
+            className: "error-state",
+            text: readApiError(error, "Не удалось получить каталог."),
+        })
+    );
+
+    const count = $("#result-count");
+
+    if (count) {
+        count.textContent = "Ошибка загрузки";
+    }
+}
+
+function startSearchRequest(grid) {
+    state.searchAbort?.abort();
+
+    const controller = new AbortController();
+    state.searchAbort = controller;
+
+    clear(grid);
+    grid.append(...createSkeletons(10));
+
+    return controller;
 }
 
 async function searchMovies(force = false) {
     const grid = $("#movie-grid");
 
-    if (!grid) {
-        return;
-    }
-
-    /*
-     * При обычном поиске проверяем, что мы действительно
-     * всё ещё находимся в каталоге.
-     *
-     * При первоначальной загрузке каталога force=true,
-     * поэтому запрос гарантированно будет отправлен.
-     */
-    if (!force && currentRoute().kind !== "catalog") {
+    if (!grid || !isCatalogActive(force)) {
         return;
     }
 
@@ -1762,130 +1780,21 @@ async function searchMovies(force = false) {
         return;
     }
 
-    /*
-     * Отменяем предыдущий поисковый запрос.
-     */
-    if (state.searchAbort) {
-        state.searchAbort.abort();
-    }
-
-    const controller = new AbortController();
-    state.searchAbort = controller;
-
-    clear(grid);
-    grid.append(...createSkeletons(10));
-
-    const f = state.filters;
-    const query = String(f.query || "");
-
-    const params = new URLSearchParams();
-
-    /*
-     * ==========================================
-     * ТЕКСТОВЫЙ ПОИСК
-     * ==========================================
-     *
-     * Если есть query — отправляем только query,
-     * page и limit.
-     */
-    if (query.length > 0) {
-        params.set("query", query);
-        params.set("page", String(f.page));
-        params.set("limit", String(f.limit));
-    }
-
-    /*
-     * ==========================================
-     * ОБЫЧНЫЙ КАТАЛОГ
-     * ==========================================
-     *
-     * Если query пустой — используем фильтры.
-     */
-    else {
-        params.set("page", String(f.page));
-        params.set("limit", String(f.limit));
-
-        if (f.yearFrom) {
-            params.set("year_from", f.yearFrom);
-        }
-
-        if (f.yearTo) {
-            params.set("year_to", f.yearTo);
-        }
-
-        if (f.ratingFrom) {
-            params.set("rating_from", f.ratingFrom);
-        }
-
-        if (f.ratingTo) {
-            params.set("rating_to", f.ratingTo);
-        }
-
-        if (f.type) {
-            params.set("type", f.type);
-        }
-
-        if (f.sort) {
-            params.set("sort", f.sort);
-        }
-
-        f.genre.forEach((value) => {
-            params.append("genre", value);
-        });
-
-        f.country.forEach((value) => {
-            params.append("country", value);
-        });
-    }
-
-    const url = `/api/v1/movies/search?${params.toString()}`;
-
-    /*
-     * Это можно временно оставить — сразу увидим,
-     * вызывается ли функция и какой URL получается.
-     */
-    console.log("CATALOG SEARCH:", url);
+    const controller = startSearchRequest(grid);
+    const url = `/api/v1/movies/search?${buildSearchParams(state.filters)}`;
 
     try {
         const result = await api(url, {
             signal: controller.signal,
-            auth: false
+            auth: false,
         });
 
-        if (controller.signal.aborted) {
-            return;
+        if (!controller.signal.aborted && isCatalogActive(force)) {
+            renderSearchResults(result);
         }
-
-        /*
-         * Если пользователь уже ушёл со страницы,
-         * не вставляем старые результаты обратно.
-         */
-        if (!force && currentRoute().kind !== "catalog") {
-            return;
-        }
-
-        renderSearchResults(result);
     } catch (error) {
-        if (controller.signal.aborted) {
-            return;
-        }
-
-        clear(grid);
-
-        grid.append(
-            node("div", {
-                className: "error-state",
-                text: readApiError(
-                    error,
-                    "Не удалось получить каталог."
-                )
-            })
-        );
-
-        const count = $("#result-count");
-
-        if (count) {
-            count.textContent = "Ошибка загрузки";
+        if (!controller.signal.aborted) {
+            renderSearchError(grid, error);
         }
     }
 }
@@ -2272,12 +2181,7 @@ async function renderMovie(id) {
 
         node("div", {
             className:
-                "skeleton",
-
-            attrs: {
-                style:
-                    "height: 440px",
-            },
+                "skeleton h-440",
         })
     );
 
@@ -4586,12 +4490,7 @@ async function renderAccount() {
             },
             node("div", {
                 className:
-                    "skeleton",
-
-                attrs: {
-                    style:
-                        "height: 280px",
-                },
+                "skeleton h-280",
             })
         )
     );
@@ -5244,12 +5143,7 @@ async function renderMarksTab(
             },
             node("div", {
                 className:
-                    "skeleton",
-
-                attrs: {
-                    style:
-                        "height: 64px",
-                },
+                "skeleton h-64",
             })
         )
     );
@@ -5450,12 +5344,7 @@ async function renderFriendsTab(
             },
             node("div", {
                 className:
-                    "skeleton",
-
-                attrs: {
-                    style:
-                        "height: 64px",
-                },
+                "skeleton h-64",
             })
         )
     );
@@ -5637,6 +5526,10 @@ async function fetchMovies(
 function boot() {
     applyTheme(
         state.theme
+    );
+
+    $(".brand-mark")?.replaceChildren(
+        createHyena("brand")
     );
 
     const themeToggle =

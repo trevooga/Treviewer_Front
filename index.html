@@ -3,20 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="treviewer — современный онлайн-кинотеатр." />
+    <meta name="description" content="treviewer — онлайн-кинотеатр." />
     <!-- При смене apiBaseUrl обновите адрес в connect-src. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https: http: data:; frame-src https://kinodivbox.github.io; media-src 'none';" />
-    <title>treviewer — кино, которое остаётся с тобой</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' https: http: data:; frame-src https://kinodivbox.github.io; media-src 'none';" />
+    <title>treviewer</title>
+    <link rel="icon" type="image/svg+xml" href="hyena.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;display=swap" />
     <link rel="stylesheet" href="styles.css" />
     <script src="config.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">К содержимому</a>
-    <div class="noise" aria-hidden="true"></div>
+    <div class="ambient" aria-hidden="true"><span></span><span></span></div>
     <header class="site-header" id="site-header">
       <a class="brand" href="#/" aria-label="treviewer, на главную">
-        <span class="brand-mark" aria-hidden="true">▶</span><span>treviewer</span>
+        <span class="brand-mark" aria-hidden="true"></span><span>treviewer</span>
       </a>
       <nav class="desktop-nav" aria-label="Основная навигация">
         <a href="#/" data-nav="catalog">Каталог</a>
