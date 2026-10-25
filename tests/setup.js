@@ -71,6 +71,8 @@ Object.assign(globalThis, {
     localStorage: window.localStorage,
     fetch: fakeFetch,
     Node: window.Node,
+    btoa: window.btoa,
+    atob: window.atob,
     HTMLElement: window.HTMLElement,
     Event: window.Event,
 });
@@ -78,6 +80,9 @@ Object.assign(globalThis, {
 resetApi();
 
 require(path.join(ROOT, "config.js"));
+globalThis.TreviewerCrypto = require(path.join(ROOT, "crypto.js"));
+require(path.join(ROOT, "profile.js"));
+require(path.join(ROOT, "messenger.js"));
 const app = require(path.join(ROOT, "app.js"));
 
 /** Ждёт, пока завершатся промисы и таймеры нулевой длительности. */

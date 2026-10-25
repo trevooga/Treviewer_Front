@@ -1,0 +1,690 @@
+/*
+ * Профили, расширенные отзывы, теги к фильмам и настройки профиля.
+ * Модуль получает хелперы app.js через core (см. initFeatures в app.js).
+ */
+(() => {
+"use strict";
+
+const CRITERIA = [
+    ["atmosphere", "Атмосфера"],
+    ["sound", "Звук и музыка"],
+    ["acting", "Игра актёров"],
+    ["graphics", "Графика"],
+    ["sets", "Декорации"],
+    ["plot", "Сюжет"],
+    ["complexity", "Сложность сюжета"],
+];
+
+const MAX_REVIEW_LENGTH = 2000;
+const MAX_TAG_LENGTH = 24;
+
+const TAG_STYLES = [
+    ["bold", "Жирный"],
+    ["glow", "Свечение"],
+    ["pixel", "Пиксели"],
+    ["underline", "Подчёркнутый"],
+];
+
+const TAG_SWATCHES = ["#e0821a", "#e5484d", "#30a46c", "#3e63dd", "#8e4ec6", "#f5d90a", "#ececec", "#1b1c1e"];
+
+const MEDIA = {
+    avatar: { width: 256, height: 256, label: "Аватар", saved: "Аватар обновлён." },
+    banner: { width: 1500, height: 500, label: "Обложка", saved: "Обложка обновлена." },
+};
+
+const POLICIES = [
+    ["all", "Все"],
+    ["friends", "Только друзья"],
+    ["nobody", "Никто"],
+];
+
+function feature(core) {
+    const { node, button, api, showToast, readApiError, cleanText, isPositiveID, state } = core;
+
+    let me = null;
+
+    core.on("session", loadMe);
+    core.on("login", loadMe);
+    core.on("logout", () => {
+        me = null;
+    });
+
+    async function loadMe() {
+        try {
+            me = await api("/api/v1/me");
+        } catch {
+            me = null;
+        }
+        return me;
+    }
+
+    async function ensureMe() {
+        return me || loadMe();
+    }
+
+    // ---------- Общие элементы ----------
+
+    function overallOf(values) {
+        const sum = CRITERIA.reduce((acc, [key]) => acc + Number(values[key] || 0), 0);
+        return Math.round((sum / CRITERIA.length) * 10) / 10;
+    }
+
+    function scoreClass(value) {
+        if (value >= 7.5) {
+            return "score-high";
+        }
+        return value >= 5 ? "score-mid" : "score-low";
+    }
+
+    function renderTag(tag) {
+        const classes = ["user-tag", ...TAG_STYLES.filter(([key]) => tag[key]).map(([key]) => `tag-${key}`)];
+        const element = node("span", { className: classes.join(" "), text: cleanText(tag.text, MAX_TAG_LENGTH) });
+
+        // CSSOM не считается inline-стилем для CSP; цвет заранее проверен сервером (#RRGGBB).
+        if (/^#[0-9a-f]{6}$/i.test(tag.color)) {
+            element.style.setProperty("--tag-color", tag.color);
+        }
+        return element;
+    }
+
+    function avatarElement(user, size = "md") {
+        const wrap = node("span", { className: `avatar avatar-${size}`, attrs: { "aria-hidden": "true" } });
+        const url = core.mediaUrl(user?.avatar_url);
+
+        if (url) {
+            wrap.append(node("img", { attrs: { src: url, alt: "", loading: "lazy", decoding: "async" } }));
+        } else {
+            wrap.append(cleanText(user?.display_name || "?", 50).slice(0, 1).toUpperCase());
+        }
+        return wrap;
+    }
+
+    // Карточка фильма на полке профиля: тег над постером, оценка в углу постера.
+    function shelfCard(movie, tag, review) {
+        const card = core.createMovieCard(movie);
+        const poster = card.querySelector(".poster-wrap");
+
+        if (review && poster) {
+            poster.append(node("span", {
+                className: `user-mark ${scoreClass(review.overall)}`,
+                text: Number(review.overall).toFixed(1),
+                title: "Оценка пользователя",
+            }));
+        }
+
+        return node("div", { className: "shelf-item" }, [
+            tag ? node("div", { className: "shelf-tag" }, renderTag(tag)) : null,
+            card,
+        ]);
+    }
+
+    function criteriaBars(review) {
+        return node("div", { className: "criteria-bars" }, CRITERIA.map(([key, label]) => {
+            const fill = node("span", { className: "criteria-fill" });
+            fill.style.setProperty("--value", String(Number(review[key]) / 10));
+
+            return node("div", { className: "criteria-row" }, [
+                node("span", { className: "criteria-label", text: label }),
+                node("span", { className: "criteria-track" }, fill),
+                node("b", { className: "criteria-value", text: String(review[key]) }),
+            ]);
+        }));
+    }
+
+    function reviewCard(review, movie) {
+        return node("article", { className: "review-card" }, [
+            node("a", { className: "review-poster", href: `#/movie/${review.art_id}` },
+                core.posterElement(movie || { id: review.art_id, name: "" })),
+            node("div", { className: "review-body" }, [
+                node("div", { className: "review-head" }, [
+                    node("a", {
+                        className: "review-title",
+                        href: `#/movie/${review.art_id}`,
+                        text: cleanText(movie?.name || `Фильм #${review.art_id}`, 100),
+                    }),
+                    node("span", {
+                        className: `review-overall ${scoreClass(review.overall)}`,
+                        text: Number(review.overall).toFixed(1),
+                    }),
+                ]),
+                node("span", {
+                    className: `recommend-pill ${review.recommend ? "yes" : "no"}`,
+                    text: review.recommend ? "Рекомендует" : "Не рекомендует",
+                }),
+                criteriaBars(review),
+                review.text ? node("p", { className: "review-text", text: review.text }) : null,
+            ]),
+        ]);
+    }
+
+    function section(title, content) {
+        return node("section", { className: "section profile-section" }, [
+            node("div", { className: "section-header" }, node("h2", { text: title })),
+            content,
+        ]);
+    }
+
+    // ---------- Публичный профиль ----------
+
+    async function renderUser(id) {
+        const page = core.setMain(node("div", { className: "user-page" }, core.createSkeletons(1)));
+
+        try {
+            const [profile, reviews, tags] = await Promise.all([
+                api(`/api/v1/users/${id}`),
+                api(`/api/v1/users/${id}/reviews?page=1&limit=50`, { auth: false }),
+                api(`/api/v1/users/${id}/tags?page=1&limit=50`, { auth: false }),
+            ]);
+
+            const movieIds = new Set([
+                ...reviews.map((r) => r.art_id),
+                ...tags.map((t) => t.art_id),
+            ]);
+            if (profile.favorite_movie_id) {
+                movieIds.add(profile.favorite_movie_id);
+            }
+
+            const movies = new Map((await core.fetchMovies([...movieIds])).map((m) => [Number(m.id), m]));
+            page.replaceChildren(...buildUserPage(profile, reviews, tags, movies));
+        } catch (error) {
+            page.replaceChildren(node("div", { className: "error-state", text: readApiError(error, "Профиль не найден.") }));
+        }
+    }
+
+    function buildUserPage(profile, reviews, tags, movies) {
+        const reviewByMovie = new Map(reviews.map((r) => [r.art_id, r]));
+        const isOwn = state.user?.id === profile.id;
+
+        const banner = node("div", { className: "profile-banner" });
+        const bannerUrl = core.mediaUrl(profile.banner_url);
+        if (bannerUrl) {
+            banner.append(node("img", { attrs: { src: bannerUrl, alt: "", decoding: "async" } }));
+        } else {
+            banner.append(core.createHyena("banner"));
+        }
+
+        const head = node("div", { className: "profile-head" }, [
+            avatarElement(profile, "xl"),
+            node("div", { className: "profile-identity" }, [
+                node("h1", { text: cleanText(profile.display_name, 50) }),
+                node("p", { className: "muted", text: `${reviews.length} ${reviewWord(reviews.length)}` }),
+            ]),
+            node("div", { className: "profile-actions" }, profileActions(profile, isOwn)),
+        ]);
+
+        const out = [banner, head];
+
+        const favorite = movies.get(Number(profile.favorite_movie_id));
+        if (favorite) {
+            out.push(section("Любимый фильм", node("div", { className: "favorite-movie" },
+                shelfCard(favorite, tags.find((t) => t.art_id === favorite.id), reviewByMovie.get(favorite.id)))));
+        }
+
+        const shelf = tags.filter((t) => movies.has(t.art_id));
+        if (shelf.length) {
+            out.push(section("Полка", node("div", { className: "movie-grid shelf-grid" },
+                shelf.map((t) => shelfCard(movies.get(t.art_id), t, reviewByMovie.get(t.art_id))))));
+        }
+
+        out.push(section("Отзывы", reviews.length
+            ? node("div", { className: "review-list" }, reviews.map((r) => reviewCard(r, movies.get(r.art_id))))
+            : node("div", { className: "empty", text: "Пока нет ни одного отзыва." })));
+
+        return out;
+    }
+
+    function reviewWord(n) {
+        const forms = { one: "отзыв", few: "отзыва", many: "отзывов", other: "отзыва" };
+        return forms[new Intl.PluralRules("ru-RU").select(n)];
+    }
+
+    function profileActions(profile, isOwn) {
+        if (isOwn) {
+            return [node("a", { className: "button", href: "#/profile", text: "Настроить профиль" })];
+        }
+        if (!core.isSignedIn()) {
+            return [button("Войти, чтобы написать", "subtle", () => core.requireAuth())];
+        }
+
+        const actions = [];
+        if (profile.can_message && profile.has_keys) {
+            actions.push(button("Сообщение", "primary", () => core.emit("compose", { user: profile })));
+        } else {
+            actions.push(node("span", {
+                className: "muted action-hint",
+                text: profile.can_message ? "Пользователь ещё не включил сообщения" : "Пользователь ограничил сообщения",
+            }));
+        }
+
+        if (!profile.is_friend) {
+            const add = button("В друзья", "subtle", async () => {
+                await core.addFriend(profile.id);
+                add.remove();
+            });
+            actions.push(add);
+        }
+        return actions;
+    }
+
+    // ---------- Отзыв на странице фильма ----------
+
+    function createReviewSection(movie) {
+        const wrap = node("section", { className: "section review-editor" }, [
+            node("div", { className: "section-header" }, node("h2", { text: "Ваша оценка" })),
+        ]);
+
+        if (!core.isSignedIn()) {
+            wrap.append(node("p", { className: "muted" }, [
+                "Чтобы оценить фильм, ",
+                node("button", { type: "button", className: "text-button", text: "войдите", on: { click: () => core.requireAuth() } }),
+                ".",
+            ]));
+            return wrap;
+        }
+
+        const body = node("div", { className: "panel" }, core.createSkeletons(1));
+        wrap.append(body);
+
+        api(`/api/v1/me/reviews/${movie.id}`)
+            .catch(() => null)
+            .then((review) => body.replaceChildren(...reviewForm(movie, review)));
+
+        return wrap;
+    }
+
+    function reviewForm(movie, review) {
+        const values = Object.fromEntries(CRITERIA.map(([key]) => [key, review?.[key] || 7]));
+        let recommend = review ? review.recommend : true;
+
+        const overall = node("span", { className: "review-overall" });
+        const updateOverall = () => {
+            const value = overallOf(values);
+            overall.textContent = value.toFixed(1);
+            overall.className = `review-overall big ${scoreClass(value)}`;
+        };
+
+        const rows = CRITERIA.map(([key, label]) => {
+            const output = node("b", { className: "criteria-value", text: String(values[key]) });
+            const input = node("input", {
+                type: "range",
+                id: `review-${key}`,
+                value: values[key],
+                attrs: { min: 1, max: 10, step: 1, "aria-label": label },
+                on: {
+                    input: (e) => {
+                        values[key] = Number(e.target.value);
+                        output.textContent = e.target.value;
+                        updateOverall();
+                    },
+                },
+            });
+            return node("label", { className: "criteria-input", attrs: { for: `review-${key}` } }, [
+                node("span", { className: "criteria-label", text: label }),
+                input,
+                output,
+            ]);
+        });
+
+        const yes = button("Рекомендую", "compact toggle", () => setRecommend(true));
+        const no = button("Не рекомендую", "compact toggle", () => setRecommend(false));
+        function setRecommend(value) {
+            recommend = value;
+            yes.classList.toggle("active", value);
+            no.classList.toggle("active", !value);
+        }
+        setRecommend(recommend);
+
+        const counter = node("span", { className: "counter" });
+        const text = node("textarea", {
+            id: "review-text",
+            value: review?.text || "",
+            placeholder: "Пара слов о фильме (необязательно)",
+            attrs: { maxlength: MAX_REVIEW_LENGTH, rows: 4 },
+            on: { input: () => updateCounter() },
+        });
+        const updateCounter = () => {
+            counter.textContent = `${Array.from(text.value).length} / ${MAX_REVIEW_LENGTH}`;
+        };
+        updateCounter();
+        updateOverall();
+
+        const save = button(review ? "Обновить отзыв" : "Сохранить отзыв", "primary", async () => {
+            save.disabled = true;
+            try {
+                await api(`/api/v1/me/reviews/${movie.id}`, {
+                    method: "PUT",
+                    body: { ...values, recommend, text: text.value.trim() },
+                });
+                showToast("Отзыв сохранён.", "success");
+            } catch (error) {
+                showToast(readApiError(error), "error");
+            } finally {
+                save.disabled = false;
+            }
+        });
+
+        const remove = review ? button("Удалить", "subtle", async () => {
+            try {
+                await api(`/api/v1/me/reviews/${movie.id}`, { method: "DELETE" });
+                showToast("Отзыв удалён.", "success");
+                remove.closest(".panel")?.replaceChildren(...reviewForm(movie, null));
+            } catch (error) {
+                showToast(readApiError(error), "error");
+            }
+        }) : null;
+
+        return [
+            node("div", { className: "review-summary" }, [
+                node("div", {}, [node("span", { className: "muted", text: "Итог" }), overall]),
+                node("div", { className: "recommend-toggle" }, [yes, no]),
+            ]),
+            node("div", { className: "criteria-inputs" }, rows),
+            node("div", { className: "field" }, [text, counter]),
+            node("div", { className: "form-actions" }, [save, remove]),
+        ];
+    }
+
+    // ---------- Тег фильма ----------
+
+    function createTagSection(movie) {
+        const wrap = node("section", { className: "section tag-editor" }, [
+            node("div", { className: "section-header" }, [
+                node("h2", { text: "Тег в профиле" }),
+                node("span", { className: "muted", text: "Виден на карточке фильма в вашем профиле" }),
+            ]),
+        ]);
+
+        if (!core.isSignedIn()) {
+            return wrap;
+        }
+
+        const body = node("div", { className: "panel" }, core.createSkeletons(1));
+        wrap.append(body);
+
+        api(`/api/v1/users/${state.user.id}/tags?page=1&limit=50`, { auth: false })
+            .then((tags) => tags.find((t) => t.art_id === Number(movie.id)) || null)
+            .catch(() => null)
+            .then((tag) => body.replaceChildren(...tagForm(movie, tag)));
+
+        return wrap;
+    }
+
+    function tagForm(movie, existing) {
+        const tag = existing
+            ? { ...existing }
+            : { text: "", color: TAG_SWATCHES[0], bold: false, glow: false, pixel: false, underline: false };
+
+        const preview = node("div", { className: "tag-preview" });
+        const refresh = () => preview.replaceChildren(
+            tag.text.trim() ? renderTag(tag) : node("span", { className: "muted", text: "Предпросмотр тега" })
+        );
+
+        const text = node("input", {
+            id: "tag-text",
+            value: tag.text,
+            placeholder: "Например: Самая лютая шляпа",
+            attrs: { maxlength: MAX_TAG_LENGTH, "aria-label": "Текст тега" },
+            on: { input: (e) => { tag.text = e.target.value; refresh(); } },
+        });
+
+        const colorInput = node("input", {
+            type: "color",
+            id: "tag-color",
+            value: tag.color,
+            attrs: { "aria-label": "Свой цвет" },
+            on: { input: (e) => setColor(e.target.value) },
+        });
+
+        const swatches = TAG_SWATCHES.map((color) => {
+            const swatch = node("button", {
+                type: "button",
+                className: "swatch",
+                title: color,
+                attrs: { "aria-label": `Цвет ${color}` },
+                on: { click: () => setColor(color) },
+            });
+            swatch.style.setProperty("--swatch", color);
+            return swatch;
+        });
+
+        function setColor(color) {
+            tag.color = color.toLowerCase();
+            colorInput.value = tag.color;
+            swatches.forEach((s) => s.classList.toggle("active", s.title === tag.color));
+            refresh();
+        }
+
+        const styles = TAG_STYLES.map(([key, label]) => node("label", { className: "style-chip" }, [
+            node("input", {
+                type: "checkbox",
+                id: `tag-${key}`,
+                checked: tag[key],
+                on: { change: (e) => { tag[key] = e.target.checked; refresh(); } },
+            }),
+            label,
+        ]));
+
+        setColor(tag.color);
+
+        const save = button("Сохранить тег", "primary", async () => {
+            try {
+                await api(`/api/v1/me/tags/${movie.id}`, { method: "PUT", body: { ...tag, text: tag.text.trim() } });
+                showToast("Тег сохранён.", "success");
+            } catch (error) {
+                showToast(readApiError(error), "error");
+            }
+        });
+
+        const remove = existing ? button("Убрать тег", "subtle", async () => {
+            try {
+                await api(`/api/v1/me/tags/${movie.id}`, { method: "DELETE" });
+                showToast("Тег убран.", "success");
+                remove.closest(".panel")?.replaceChildren(...tagForm(movie, null));
+            } catch (error) {
+                showToast(readApiError(error), "error");
+            }
+        }) : null;
+
+        return [
+            node("div", { className: "tag-row" }, [text, preview]),
+            node("div", { className: "swatches" }, [...swatches, colorInput]),
+            node("div", { className: "style-chips" }, styles),
+            node("div", { className: "form-actions" }, [save, remove]),
+        ];
+    }
+
+    // ---------- Любимый фильм ----------
+
+    function createFavoriteMovieButton(movie) {
+        const id = Number(movie.id);
+        const control = button("☆ Любимый фильм", "subtle", toggle);
+
+        ensureMe().then((profile) => paint(profile?.favorite_movie_id === id));
+
+        function paint(active) {
+            control.textContent = active ? "★ Любимый фильм" : "☆ Сделать любимым";
+            control.classList.toggle("active", active);
+        }
+
+        async function toggle() {
+            if (!core.requireAuth()) {
+                return;
+            }
+            const profile = await ensureMe();
+            const next = profile?.favorite_movie_id === id ? 0 : id;
+            try {
+                await saveSettings({ favorite_movie_id: next });
+                paint(next === id);
+                showToast(next ? "Фильм отмечен любимым." : "Любимый фильм убран.", "success");
+            } catch (error) {
+                showToast(readApiError(error), "error");
+            }
+        }
+
+        return control;
+    }
+
+    async function saveSettings(patch) {
+        const profile = await ensureMe();
+        const body = {
+            message_policy: patch.message_policy ?? profile?.message_policy ?? "all",
+            favorite_movie_id: patch.favorite_movie_id ?? profile?.favorite_movie_id ?? 0,
+        };
+        await api("/api/v1/me/settings", { method: "PATCH", body });
+        me = { ...profile, ...body };
+    }
+
+    // ---------- Настройки профиля ----------
+
+    // Уменьшает картинку в браузере до нужного размера: на сервер уходит небольшой JPEG.
+    async function resizeImage(file, { width, height }) {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.max(width / bitmap.width, height / bitmap.height);
+        const sw = width / scale;
+        const sh = height / scale;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.min(width, Math.round(bitmap.width * scale));
+        canvas.height = Math.min(height, Math.round(bitmap.height * scale));
+
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(bitmap, (bitmap.width - sw) / 2, (bitmap.height - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+        bitmap.close?.();
+
+        return new Promise((resolve, reject) => canvas.toBlob(
+            (blob) => (blob ? resolve(blob) : reject(new Error("Не удалось обработать картинку."))),
+            "image/jpeg",
+            0.88
+        ));
+    }
+
+    function mediaControl(kind, profile, onChange) {
+        const spec = MEDIA[kind];
+        const preview = node("div", { className: `media-preview media-${kind}` });
+        const url = core.mediaUrl(profile?.[`${kind}_url`]);
+        if (url) {
+            preview.append(node("img", { attrs: { src: url, alt: "" } }));
+        }
+
+        const input = node("input", {
+            type: "file",
+            id: `${kind}-file`,
+            className: "visually-hidden",
+            attrs: { accept: "image/jpeg,image/png,image/webp" },
+            on: {
+                change: async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) {
+                        return;
+                    }
+                    if (file.size > 15 * 1024 * 1024) {
+                        showToast("Файл больше 15 МБ — выберите картинку поменьше.", "error");
+                        return;
+                    }
+                    try {
+                        const blob = await resizeImage(file, spec);
+                        await api(`/api/v1/me/media/${kind}`, { method: "PUT", rawBody: blob, contentType: "image/jpeg" });
+                        preview.replaceChildren(node("img", { attrs: { src: URL.createObjectURL(blob), alt: "" } }));
+                        showToast(spec.saved, "success");
+                        onChange();
+                    } catch (error) {
+                        showToast(readApiError(error, error.message), "error");
+                    }
+                },
+            },
+        });
+
+        return node("div", { className: "media-control" }, [
+            node("span", { className: "field-label", text: `${spec.label} · ${spec.width}×${spec.height}` }),
+            preview,
+            node("div", { className: "form-actions" }, [
+                node("label", { className: "button compact", attrs: { for: `${kind}-file` }, text: "Загрузить" }),
+                input,
+                button("Убрать", "subtle compact", async () => {
+                    try {
+                        await api(`/api/v1/me/media/${kind}`, { method: "DELETE" });
+                        preview.replaceChildren();
+                        onChange();
+                    } catch (error) {
+                        showToast(readApiError(error), "error");
+                    }
+                }),
+            ]),
+        ]);
+    }
+
+    function createSettingsPanel() {
+        const panel = node("section", { className: "panel settings-panel" }, [
+            node("h2", { text: "Профиль на сайте" }),
+            core.createSkeletons(1),
+        ]);
+
+        loadMe().then((profile) => {
+            const policy = node("select", {
+                id: "message-policy",
+                on: {
+                    change: async (e) => {
+                        try {
+                            await saveSettings({ message_policy: e.target.value });
+                            showToast("Настройка сохранена.", "success");
+                        } catch (error) {
+                            showToast(readApiError(error), "error");
+                        }
+                    },
+                },
+            }, POLICIES.map(([value, label]) => node("option", { value, text: label })));
+            policy.value = profile?.message_policy || "all";
+
+            panel.replaceChildren(
+                node("h2", { text: "Профиль на сайте" }),
+                node("div", { className: "media-grid" }, [
+                    mediaControl("avatar", profile, loadMe),
+                    mediaControl("banner", profile, loadMe),
+                ]),
+                node("div", { className: "field" }, [
+                    node("label", { attrs: { for: "message-policy" }, text: "Кто может писать мне в сообщения" }),
+                    policy,
+                ]),
+                node("p", { className: "muted", text: "Любимый фильм выбирается на странице фильма. Теги и отзывы — там же." }),
+                node("a", { className: "button", href: `#/user/${state.user?.id}`, text: "Открыть мой профиль" })
+            );
+        });
+
+        return panel;
+    }
+
+    // Вкладка «Оценки» в кабинете: свои расширенные отзывы.
+    async function renderMyReviews(target) {
+        target.append(node("h2", { className: "section-title", text: "Мои оценки" }));
+        const list = node("div", { className: "review-list" }, core.createSkeletons(2));
+        target.append(list);
+
+        try {
+            const reviews = await api("/api/v1/me/reviews?page=1&limit=50");
+            const movies = new Map((await core.fetchMovies(reviews.map((r) => r.art_id))).map((m) => [Number(m.id), m]));
+            list.replaceChildren(...(reviews.length
+                ? reviews.map((r) => reviewCard(r, movies.get(r.art_id)))
+                : [node("div", { className: "empty", text: "Вы ещё не оценили ни одного фильма. Оценка ставится на странице фильма." })]));
+        } catch (error) {
+            list.replaceChildren(node("div", { className: "error-state", text: readApiError(error) }));
+        }
+    }
+
+    return {
+        name: "profile",
+        renderMyReviews,
+        renderUser,
+        createReviewSection,
+        createTagSection,
+        createFavoriteMovieButton,
+        createSettingsPanel,
+        avatarElement,
+        renderTag,
+        overallOf,
+        isPositiveID,
+    };
+}
+
+(globalThis.TREVIEWER_FEATURES ||= []).push(feature);
+})();

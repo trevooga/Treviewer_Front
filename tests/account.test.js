@@ -26,7 +26,7 @@ function mountTarget() {
 test.beforeEach(async () => {
     resetApi();
     mockMovies();
-    app.state.token = "test-token";
+    app.state.user = { id: 1, display_name: "Тест", avatar_url: "" };
     await flush(10);
 });
 

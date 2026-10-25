@@ -7,7 +7,7 @@ const { app, ORIGIN, json, mockApi, resetApi, calls } = require("./setup");
 
 test.beforeEach(() => {
     resetApi();
-    app.state.token = "";
+    app.state.user = null;
 });
 
 test("api unwraps data and calls the configured origin", async () => {
@@ -21,33 +21,35 @@ test("api unwraps data and calls the configured origin", async () => {
     assert.equal(calls.at(-1).url.origin, ORIGIN);
 });
 
-test("api sends bearer token and JSON body", async () => {
+test("api sends session cookie, CSRF header and JSON body", async () => {
     let seen;
     mockApi("PUT /api/v1/me/marks/1", ({ init }) => {
         seen = init;
         return new Response(null, { status: 204 });
     });
 
-    app.state.token = "test-token";
+    app.state.user = { id: 1, display_name: "Тест", avatar_url: "" };
     const data = await app.api("/api/v1/me/marks/1", { method: "PUT", body: { mark: 9 } });
 
     assert.equal(data, null);
-    assert.equal(seen.headers.get("Authorization"), "Bearer test-token");
+    assert.equal(seen.headers.get("Authorization"), null);
+    assert.equal(seen.headers.get("X-Requested-With"), "treviewer");
+    assert.equal(seen.credentials, "same-origin");
     assert.equal(seen.headers.get("Content-Type"), "application/json");
     assert.equal(seen.body, JSON.stringify({ mark: 9 }));
 });
 
-test("api does not send token when auth is false", async () => {
+test("api keeps cookies same-origin and skips sign-out logic when auth is false", async () => {
     let seen;
     mockApi("GET /api/v1/movies/1", ({ init }) => {
         seen = init;
         return json(200, { data: { id: 1 } });
     });
 
-    app.state.token = "test-token";
+    app.state.user = { id: 1, display_name: "Тест", avatar_url: "" };
     await app.api("/api/v1/movies/1", { auth: false });
 
-    assert.equal(seen.headers.get("Authorization"), null);
+    assert.equal(seen.credentials, "same-origin");
 });
 
 test("api turns error payload into ApiError", async () => {
