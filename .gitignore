@@ -1,0 +1,8 @@
+node_modules/
+lcov.info
+coverage/
+*.tar
+.continue/
+.idea/
+.vscode/
+.env

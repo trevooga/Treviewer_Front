@@ -1,0 +1,92 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const { app, ORIGIN, json, mockApi, resetApi, calls } = require("./setup");
+
+test.beforeEach(() => {
+    resetApi();
+    app.state.token = "";
+});
+
+test("api unwraps data and calls the configured origin", async () => {
+    mockApi("GET /api/v1/movies/258687/player", () =>
+        json(200, { data: { movie_id: 258687, player_url: "https://kinodivbox.github.io/iframe?id=258687" } })
+    );
+
+    const data = await app.api("/api/v1/movies/258687/player", { auth: false });
+
+    assert.equal(data.player_url, "https://kinodivbox.github.io/iframe?id=258687");
+    assert.equal(calls.at(-1).url.origin, ORIGIN);
+});
+
+test("api sends bearer token and JSON body", async () => {
+    let seen;
+    mockApi("PUT /api/v1/me/marks/1", ({ init }) => {
+        seen = init;
+        return new Response(null, { status: 204 });
+    });
+
+    app.state.token = "test-token";
+    const data = await app.api("/api/v1/me/marks/1", { method: "PUT", body: { mark: 9 } });
+
+    assert.equal(data, null);
+    assert.equal(seen.headers.get("Authorization"), "Bearer test-token");
+    assert.equal(seen.headers.get("Content-Type"), "application/json");
+    assert.equal(seen.body, JSON.stringify({ mark: 9 }));
+});
+
+test("api does not send token when auth is false", async () => {
+    let seen;
+    mockApi("GET /api/v1/movies/1", ({ init }) => {
+        seen = init;
+        return json(200, { data: { id: 1 } });
+    });
+
+    app.state.token = "test-token";
+    await app.api("/api/v1/movies/1", { auth: false });
+
+    assert.equal(seen.headers.get("Authorization"), null);
+});
+
+test("api turns error payload into ApiError", async () => {
+    mockApi("GET /api/v1/movies/0", () =>
+        json(400, { error: { code: "INVALID_MOVIE_ID", message: "Movie ID must be a positive integer" } })
+    );
+
+    await assert.rejects(app.api("/api/v1/movies/0", { auth: false }), (error) => {
+        assert.ok(error instanceof app.ApiError);
+        assert.equal(error.message, "Movie ID must be a positive integer");
+        return true;
+    });
+});
+
+test("api uses friendly fallback for 429 without body", async () => {
+    mockApi("GET /api/v1/movies/search", () => new Response("", { status: 429 }));
+
+    await assert.rejects(app.api("/api/v1/movies/search", { auth: false }), /Слишком много запросов/);
+});
+
+test("api reports invalid JSON", async () => {
+    mockApi("GET /health", () => new Response("<html>", { status: 200 }));
+
+    await assert.rejects(app.api("/health", { auth: false }), /некорректный ответ/);
+});
+
+test("api reports network failures", async () => {
+    mockApi("GET /health", () => {
+        throw new TypeError("Failed to fetch");
+    });
+
+    await assert.rejects(app.api("/health", { auth: false }), /Не удалось связаться с API/);
+});
+
+test("fetchMovies skips invalid ids and failed requests", async () => {
+    mockApi("GET /api/v1/movies/1", () => json(200, { data: { id: 1, name: "One" } }));
+    mockApi("GET /api/v1/movies/2", () => json(502, { error: { message: "down" } }));
+
+    const movies = await app.fetchMovies([1, 2, 0, "bad"]);
+
+    assert.deepEqual(movies.map((m) => m.name), ["One"]);
+});

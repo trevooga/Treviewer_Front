@@ -1,0 +1,12 @@
+.git
+.github
+.continue
+.idea
+node_modules
+tests
+lcov.info
+coverage
+*.tar
+README.md
+package.json
+package-lock.json

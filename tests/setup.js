@@ -1,0 +1,115 @@
+"use strict";
+
+/*
+ * Поднимает jsdom с разметкой index.html, подменяет fetch и загружает
+ * настоящие config.js и app.js. Используется всеми тестами.
+ */
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { JSDOM } = require("jsdom");
+
+const ROOT = path.join(__dirname, "..");
+const ORIGIN = "http://localhost:4173";
+
+const routes = new Map();
+const calls = [];
+
+function json(status, body) {
+    return new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+    });
+}
+
+/** Регистрирует ответ мок-API: key = "GET /api/v1/..." (без query). */
+function mockApi(key, handler) {
+    routes.set(key, handler);
+}
+
+function resetApi() {
+    routes.clear();
+    calls.length = 0;
+
+    mockApi("GET /health", () => json(200, { data: { status: "ok" } }));
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, { data: { docs: [], total: 0, page: 1, limit: 20, total_pages: 0 } })
+    );
+}
+
+async function fakeFetch(input, init = {}) {
+    const url = new URL(String(input));
+    const method = (init.method || "GET").toUpperCase();
+    const key = `${method} ${url.pathname}`;
+
+    calls.push({ key, url, init });
+
+    const handler = routes.get(key);
+
+    if (!handler) {
+        return json(404, { error: { code: "NOT_FOUND", message: `no mock for ${key}` } });
+    }
+
+    return handler({ url, init });
+}
+
+const html = fs
+    .readFileSync(path.join(ROOT, "index.html"), "utf8")
+    .replace(/<script[^>]*><\/script>/g, "");
+
+const dom = new JSDOM(html, { url: `${ORIGIN}/`, pretendToBeVisual: true });
+const { window } = dom;
+
+window.scrollTo = () => {};
+window.fetch = fakeFetch;
+
+Object.assign(globalThis, {
+    window,
+    document: window.document,
+    location: window.location,
+    sessionStorage: window.sessionStorage,
+    localStorage: window.localStorage,
+    fetch: fakeFetch,
+    Node: window.Node,
+    HTMLElement: window.HTMLElement,
+    Event: window.Event,
+});
+
+resetApi();
+
+require(path.join(ROOT, "config.js"));
+const app = require(path.join(ROOT, "app.js"));
+
+/** Ждёт, пока завершатся промисы и таймеры нулевой длительности. */
+function flush(ms = 0) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitFor(check, timeoutMs = 2000) {
+    const started = Date.now();
+
+    while (Date.now() - started < timeoutMs) {
+        const result = check();
+
+        if (result) {
+            return result;
+        }
+
+        await flush(5);
+    }
+
+    throw new Error("waitFor: condition not met");
+}
+
+module.exports = {
+    app,
+    window,
+    document: window.document,
+    ORIGIN,
+    json,
+    mockApi,
+    resetApi,
+    calls,
+    flush,
+    waitFor,
+};
