@@ -38,8 +38,8 @@
 | Раздел | Что умеет |
 | ------ | --------- |
 | Каталог | Поиск по названию с debounce, фильтры: год, рейтинг, жанры, страны, тип; сортировка; пагинация |
-| Фильм | Постер, описание, рейтинги КП/IMDb, актёры, кнопка «Смотреть», избранное, оценка, комментарии |
-| Плеер | Открывается в модальном окне из `iframe` kinodivbox (выбор балансера: Collaps, Alloha, Kodik…) |
+| Фильм | Постер, описание, рейтинги КП/IMDb, встроенный плеер, актёры, избранное, оценка, комментарии |
+| Плеер | Встроен под описанием фильма и загружается сразу (`iframe` kinodivbox, выбор балансера: Collaps, Alloha, Kodik…) |
 | Аккаунт | Регистрация, вход, смена имени и пароля, удаление аккаунта |
 | «Моё кино» | Вкладки «Профиль», «Избранное» (карточки фильмов), «Оценки» (названия и баллы), «Друзья» |
 | Интерфейс | Тёмная и светлая тема, адаптивная вёрстка с мобильной навигацией, уведомления-тосты |
@@ -278,7 +278,7 @@ curl -s https://example.com/config.js | grep -E "apiBaseUrl|trustedPlayerOrigins
 | Проверка доступности API при загрузке | `GET /health` |
 | Каталог и поиск | `GET /api/v1/movies/search?query=&page=&limit=&year_from=&year_to=&rating_from=&rating_to=&genre=&country=&type=&sort=` |
 | Страница фильма | `GET /api/v1/movies/:id`, `GET /api/v1/movies/:id/comments` |
-| Кнопка «Смотреть» | `GET /api/v1/movies/:id/player` → `iframe` с `player_url` |
+| Плеер на странице фильма | `GET /api/v1/movies/:id/player` → `iframe` с `player_url` |
 | Вход / регистрация | `POST /api/v1/auth/login`, `POST /api/v1/auth/register` |
 | Профиль | `GET/PATCH /api/v1/me`, `PUT /api/v1/me/password`, `POST /api/v1/me/delete`, `GET /api/v1/users/:id` |
 | Избранное | `GET /api/v1/me/favorites` (ID) + `GET /api/v1/movies/:id` для карточек, `PUT/DELETE /api/v1/me/favorites/:id` |
@@ -286,7 +286,7 @@ curl -s https://example.com/config.js | grep -E "apiBaseUrl|trustedPlayerOrigins
 | Друзья | `GET/POST /api/v1/me/friends`, `DELETE /api/v1/me/friends/:id` |
 | Комментарии | `POST /api/v1/movies/:id/comments`, `PATCH/DELETE /api/v1/comments/:id` |
 
-Пример — что делает кнопка «Смотреть»:
+Пример — как загружается плеер на странице фильма:
 
 ```bash
 curl -s https://example.com/api/v1/movies/258687/player

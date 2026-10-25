@@ -2122,28 +2122,18 @@ function formatNumber(value) {
     ).format(value);
 }
 
+const pluralRules =
+    new Intl.PluralRules("ru-RU");
+
+const FILM_FORMS = {
+    one: "фильм",
+    few: "фильма",
+    many: "фильмов",
+    other: "фильма",
+};
+
 function pluralFilms(value) {
-    const last =
-        value % 10;
-
-    const hundred =
-        value % 100;
-
-    return (
-        last === 1 &&
-        hundred !== 11
-    )
-        ? "фильм"
-        : (
-            last >= 2 &&
-            last <= 4 &&
-            (
-                hundred < 12 ||
-                hundred > 14
-            )
-        )
-        ? "фильма"
-        : "фильмов";
+    return FILM_FORMS[pluralRules.select(value)];
 }
 
 async function checkHealth() {
@@ -2232,6 +2222,10 @@ async function renderMovie(id) {
             }),
 
             createDetailHero(
+                movie
+            ),
+
+            createPlayerSection(
                 movie
             ),
 
@@ -2481,13 +2475,6 @@ function createDetailHero(
         });
 
     actions.append(
-        button(
-            "▶ Смотреть",
-            "primary",
-            () =>
-                openPlayer(movie)
-        ),
-
         button(
             state.favorites.has(
                 Number(movie?.id)
@@ -2898,17 +2885,18 @@ async function toggleFavorite(
     }
 }
 
+function isValidMark(id, mark) {
+    const inRange =
+        Number.isInteger(mark) && mark >= 1 && mark <= 10;
+
+    return isPositiveID(id) && inRange;
+}
+
 async function setMark(
     id,
     mark
 ) {
-    if (
-        !isPositiveID(id) ||
-        !Number.isInteger(mark) ||
-        mark < 1 ||
-        mark > 10 ||
-        !requireAuth()
-    ) {
+    if (!isValidMark(id, mark) || !requireAuth()) {
         return;
     }
 
@@ -3622,114 +3610,95 @@ async function deleteComment(
     });
 }
 
-async function openPlayer(
-    movie
-) {
-    const id =
-        Number(movie?.id);
+async function fetchPlayerUrl(id) {
+    const data =
+        await api(
+            `/api/v1/movies/${id}/player`,
+            {
+                auth: false,
+            }
+        );
 
-    if (!isPositiveID(id)) {
-        return showToast(
-            "Некорректный идентификатор фильма.",
-            "error"
+    const url =
+        validHttpUrl(data?.player_url);
+
+    if (!url || !CONFIG.trustedPlayerOrigins.includes(url.origin)) {
+        throw new ApiError(
+            "Плеер вернул адрес с недоверенного источника."
         );
     }
 
+    return url;
+}
+
+function createPlayerFrame(url, title) {
+    return node("iframe", {
+        attrs: {
+            src: url.href,
+            title: `Плеер: ${title}`,
+            allow: "autoplay; fullscreen; picture-in-picture",
+            allowfullscreen: "",
+            // Страница kinodivbox чуть шире фрейма и рисует свою горизонтальную полосу прокрутки.
+            scrolling: "no",
+            loading: "lazy",
+            sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
+            referrerpolicy: "no-referrer",
+        },
+    });
+}
+
+// Плеер встраивается под карточкой фильма и загружается сразу при открытии страницы.
+function createPlayerSection(movie) {
+    const id =
+        Number(movie?.id);
+
+    const title =
+        cleanText(movie?.name || "фильм", 100);
+
+    const shell =
+        node("div", {
+            className: "player-shell loading",
+            id: "player-shell",
+        });
+
+    const section =
+        node(
+            "section",
+            {
+                className: "section player-section",
+                attrs: { "aria-label": "Просмотр" },
+            },
+            [
+                node("div", { className: "section-header" }, [
+                    node("h2", { text: "Смотреть онлайн" }),
+                ]),
+                shell,
+            ]
+        );
+
+    loadPlayer(shell, id, title);
+
+    return section;
+}
+
+async function loadPlayer(shell, id, title) {
     try {
-        const data =
-            await api(
-                `/api/v1/movies/${id}/player`,
-                {
-                    auth: false,
-                }
-            );
-
-        const url =
-            validHttpUrl(
-                data?.player_url
-            );
-
-        if (
-            !url ||
-            !CONFIG.trustedPlayerOrigins.includes(
-                url.origin
-            )
-        ) {
-            throw new ApiError(
-                "Плеер вернул адрес с недоверенного источника."
-            );
+        if (!isPositiveID(id)) {
+            throw new ApiError("Некорректный идентификатор фильма.");
         }
 
-        const content =
-            node("div");
+        const url = await fetchPlayerUrl(id);
 
-        content.append(
-            createModalHeader(
-                `Смотрим: ${cleanText(
-                    movie?.name ||
-                        "фильм",
-                    100
-                )}`
-            )
-        );
-
-        const iframe =
-            node("iframe", {
-                attrs: {
-                    src:
-                        url.href,
-
-                    title:
-                        `Плеер: ${cleanText(
-                            movie?.name ||
-                                "фильм",
-                            100
-                        )}`,
-
-                    allow:
-                        "autoplay; fullscreen; picture-in-picture",
-
-                    allowfullscreen:
-                        "",
-
-                    sandbox:
-                        "allow-scripts allow-same-origin allow-forms allow-presentation",
-
-                    referrerpolicy:
-                        "no-referrer",
-                },
-            });
-
-        content.append(
-            node(
-                "div",
-                {
-                    className:
-                        "player-shell",
-                },
-                iframe
-            ),
-
-            node("p", {
-                className:
-                    "muted",
-
-                text:
-                    "Плеер открыт только с доверенного источника, заданного в config.js.",
-            })
-        );
-
-        openModal(
-            content,
-            true
-        );
+        shell.classList.remove("loading");
+        shell.replaceChildren(createPlayerFrame(url, title));
     } catch (error) {
-        showToast(
-            readApiError(
-                error,
-                "Не удалось открыть плеер."
-            ),
-            "error"
+        shell.classList.remove("loading");
+        shell.classList.add("failed");
+        shell.replaceChildren(
+            node("p", {
+                className: "error-state",
+                text: readApiError(error, "Не удалось загрузить плеер."),
+            })
         );
     }
 }
@@ -5633,7 +5602,8 @@ if (typeof module === "object" && module.exports) {
         titleForRoute,
         readApiError,
         fetchMovies,
-        openPlayer,
+        createPlayerSection,
+        loadPlayer,
         renderFavoritesTab,
         renderMarksTab,
         validateComment,

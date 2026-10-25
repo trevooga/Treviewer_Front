@@ -7,37 +7,53 @@ const { app, document, json, mockApi, resetApi, waitFor } = require("./setup");
 
 test.beforeEach(() => {
     resetApi();
-    document.querySelector("#modal-root").replaceChildren();
-    document.querySelector("#toast-region").replaceChildren();
 });
 
-test("player opens kinodivbox iframe in a modal", async () => {
+test("player section embeds kinodivbox iframe without any click", async () => {
     mockApi("GET /api/v1/movies/258687/player", () =>
         json(200, { data: { movie_id: 258687, player_url: "https://kinodivbox.github.io/iframe?id=258687" } })
     );
 
-    await app.openPlayer({ id: 258687, name: "Интерстеллар" });
+    const section = app.createPlayerSection({ id: 258687, name: "Интерстеллар" });
+    document.body.append(section);
 
-    const iframe = await waitFor(() => document.querySelector("#modal-root iframe"));
+    const iframe = await waitFor(() => section.querySelector("iframe"));
     assert.equal(iframe.getAttribute("src"), "https://kinodivbox.github.io/iframe?id=258687");
     assert.ok(iframe.hasAttribute("allowfullscreen"));
-    assert.ok(document.querySelector("#modal-root").textContent.includes("Интерстеллар"));
+    assert.equal(iframe.getAttribute("scrolling"), "no");
+    assert.equal(iframe.getAttribute("title"), "Плеер: Интерстеллар");
+    assert.ok(!section.querySelector(".player-shell").classList.contains("loading"));
+    section.remove();
 });
 
-test("player rejects untrusted origin", async () => {
+test("player section rejects untrusted origin", async () => {
     mockApi("GET /api/v1/movies/1/player", () =>
         json(200, { data: { movie_id: 1, player_url: "https://evil.example/iframe?id=1" } })
     );
 
-    await app.openPlayer({ id: 1, name: "x" });
+    const section = app.createPlayerSection({ id: 1, name: "x" });
+    document.body.append(section);
 
-    assert.equal(document.querySelector("#modal-root iframe"), null);
-    assert.ok(document.querySelector("#toast-region").textContent.includes("недоверенного"));
+    await waitFor(() => section.textContent.includes("недоверенного"));
+    assert.equal(section.querySelector("iframe"), null);
+    section.remove();
 });
 
-test("player rejects invalid movie id", async () => {
-    await app.openPlayer({ id: 0 });
+test("player section reports invalid movie id", async () => {
+    const section = app.createPlayerSection({ id: 0 });
+    document.body.append(section);
 
-    assert.equal(document.querySelector("#modal-root iframe"), null);
-    assert.ok(document.querySelector("#toast-region").textContent.includes("Некорректный идентификатор"));
+    await waitFor(() => section.textContent.includes("Некорректный идентификатор"));
+    assert.equal(section.querySelector("iframe"), null);
+    section.remove();
+});
+
+test("player section shows API failure", async () => {
+    mockApi("GET /api/v1/movies/5/player", () => json(502, { error: { message: "Плеер недоступен" } }));
+
+    const section = app.createPlayerSection({ id: 5, name: "x" });
+    document.body.append(section);
+
+    await waitFor(() => section.textContent.includes("Плеер недоступен"));
+    section.remove();
 });
