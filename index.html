@@ -5,14 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="treviewer — онлайн-кинотеатр." />
     <!-- При смене apiBaseUrl обновите адрес в connect-src. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' https: http: data:; frame-src https://kinodivbox.github.io; media-src 'none';" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' https: http: data: blob:; frame-src https://kinodivbox.github.io; media-src 'none';" />
     <title>treviewer</title>
     <link rel="icon" type="image/svg+xml" href="hyena.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;family=Press+Start+2P&amp;family=Unbounded:wght@500;700&amp;display=swap" />
     <link rel="stylesheet" href="styles.css" />
     <script src="config.js" defer></script>
+    <script src="crypto.js" defer></script>
+    <script src="profile.js" defer></script>
+    <script src="messenger.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -25,8 +28,12 @@
       <nav class="desktop-nav" aria-label="Основная навигация">
         <a href="#/" data-nav="catalog">Каталог</a>
         <a href="#/favorites" data-nav="favorites">Моё кино</a>
+        <a href="#/messages" data-nav="messages">Сообщения <span class="nav-badge" data-unread hidden></span></a>
       </nav>
       <div class="header-actions">
+        <button class="icon-button notify-button" id="notify-button" type="button" aria-label="Уведомления" title="Уведомления" hidden>
+          <svg class="bell" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg><span class="nav-badge" id="notify-badge" hidden></span>
+        </button>
         <button class="icon-button" id="theme-toggle" type="button" aria-label="Переключить тему" title="Переключить тему">
           <span aria-hidden="true">◐</span>
         </button>
@@ -39,10 +46,13 @@
     <nav class="mobile-nav" aria-label="Мобильная навигация">
       <a href="#/" data-nav="catalog"><span aria-hidden="true">⌂</span>Каталог</a>
       <button type="button" id="mobile-search"><span aria-hidden="true">⌕</span>Поиск</button>
+      <a href="#/messages" data-nav="messages"><span aria-hidden="true">✉</span>Чаты<span class="nav-badge" data-unread hidden></span></a>
       <a href="#/favorites" data-nav="favorites"><span aria-hidden="true">♡</span>Моё</a>
     </nav>
 
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <div class="notify-stack" id="notify-stack" aria-live="polite"></div>
+    <div class="notify-panel" id="notify-panel" hidden></div>
     <div class="modal-root" id="modal-root" aria-live="polite"></div>
   </body>
 </html>

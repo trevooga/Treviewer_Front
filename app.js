@@ -9,8 +9,8 @@ const MAX_QUERY_LENGTH = 120;
 const MAX_CHIP_LENGTH = 48;
 const MAX_COMMENT_LENGTH = 300;
 
-const SESSION_TOKEN_KEY = "treviewer.session.token";
-const SESSION_USER_KEY = "treviewer.session.user";
+// Сессия живёт в HttpOnly-куке. Здесь кэшируется только имя для шапки, пока /me не ответит.
+const USER_CACHE_KEY = "treviewer.user";
 
 function validateConfig(config) {
     if (!config || typeof config !== "object") {
@@ -96,9 +96,7 @@ const modalRoot = $("#modal-root");
 const toastRegion = $("#toast-region");
 
 const state = {
-    token: sessionStorage.getItem(SESSION_TOKEN_KEY) || "",
-
-    user: safeSessionUser(),
+    user: cachedUser(),
 
     theme:
         localStorage.getItem("treviewer.theme") || "dark",
@@ -147,25 +145,73 @@ const state = {
     },
 };
 
-function safeSessionUser() {
+function cachedUser() {
     try {
         const value = JSON.parse(
-            sessionStorage.getItem(SESSION_USER_KEY) || "null"
+            localStorage.getItem(USER_CACHE_KEY) || "null"
         );
 
         return value && isPositiveID(value.id)
             ? {
                   id: Number(value.id),
-                  display_name: cleanText(
-                      value.display_name,
-                      50
-                  ),
-                  profile_pic: "",
+                  display_name: cleanText(value.display_name, 50),
+                  avatar_url: "",
               }
             : null;
     } catch {
         return null;
     }
+}
+
+function storeUserCache(user) {
+    try {
+        if (user) {
+            localStorage.setItem(
+                USER_CACHE_KEY,
+                JSON.stringify({ id: user.id, display_name: user.display_name })
+            );
+        } else {
+            localStorage.removeItem(USER_CACHE_KEY);
+        }
+    } catch {
+        // Хранилище может быть недоступно (приватный режим) — это не мешает работе.
+    }
+}
+
+function isSignedIn() {
+    return Boolean(state.user);
+}
+
+// ---------- События и модули ----------
+// profile.js и messenger.js кладут свои init-функции в window.TREVIEWER_FEATURES
+// до загрузки app.js; app.js передаёт им свои хелперы через core.
+
+const listeners = new Map();
+const ext = {};
+
+function on(event, handler) {
+    if (!listeners.has(event)) {
+        listeners.set(event, new Set());
+    }
+
+    listeners.get(event).add(handler);
+
+    return () => listeners.get(event).delete(handler);
+}
+
+function emit(event, payload) {
+    (listeners.get(event) || []).forEach((handler) => {
+        try {
+            handler(payload);
+        } catch (error) {
+            console.error(`treviewer: ${event} handler failed`, error);
+        }
+    });
+}
+
+// Абсолютный адрес картинки из API (аватар, обложка) или пустая строка.
+function mediaUrl(path) {
+    return path ? new URL(String(path), CONFIG.apiBaseUrl).href : "";
 }
 
 function clampInt(value, min, max, fallback) {
@@ -464,22 +510,17 @@ async function api(path, options = {}) {
         Accept: "application/json",
     });
 
-    if (options.body !== undefined) {
+    if (options.rawBody !== undefined) {
+        headers.set("Content-Type", options.contentType || "application/octet-stream");
+    } else if (options.body !== undefined) {
         headers.set(
             "Content-Type",
             "application/json"
         );
     }
 
-    if (
-        state.token &&
-        options.auth !== false
-    ) {
-        headers.set(
-            "Authorization",
-            `Bearer ${state.token}`
-        );
-    }
+    // Защита от CSRF: сервер принимает изменяющие запросы с кукой только с этим заголовком.
+    headers.set("X-Requested-With", "treviewer");
 
     try {
         const response = await fetch(
@@ -491,7 +532,9 @@ async function api(path, options = {}) {
                 headers,
 
                 body:
-                    options.body === undefined
+                    options.rawBody !== undefined
+                        ? options.rawBody
+                        : options.body === undefined
                         ? undefined
                         : JSON.stringify(
                               options.body
@@ -500,7 +543,8 @@ async function api(path, options = {}) {
                 signal:
                     controller.signal,
 
-                credentials: "omit",
+                // Куку сессии браузер отправляет только на свой домен.
+                credentials: "same-origin",
 
                 redirect: "error",
 
@@ -599,57 +643,36 @@ function readApiError(
         : fallback;
 }
 
-function setSession(token, user) {
-    if (
-        typeof token !== "string" ||
-        token.length < 20 ||
-        !isPositiveID(user?.id)
-    ) {
+function setSession(user) {
+    if (!isPositiveID(user?.id)) {
         throw new Error(
             "Некорректный ответ авторизации."
         );
     }
 
-    state.token = token;
-
     state.user = {
         id: Number(user.id),
-        display_name: cleanText(
-            user.display_name,
-            50
-        ),
-        profile_pic: "",
+        display_name: cleanText(user.display_name, 50),
+        avatar_url: cleanText(user.avatar_url || "", 200),
     };
 
-    sessionStorage.setItem(
-        SESSION_TOKEN_KEY,
-        token
-    );
-
-    sessionStorage.setItem(
-        SESSION_USER_KEY,
-        JSON.stringify(state.user)
-    );
-
+    storeUserCache(state.user);
     renderHeader();
 }
 
 function signOut(notify = true) {
-    state.token = "";
-    state.user = null;
+    const wasSignedIn = isSignedIn();
 
+    state.user = null;
     state.favorites.clear();
     state.marks.clear();
-
-    sessionStorage.removeItem(
-        SESSION_TOKEN_KEY
-    );
-
-    sessionStorage.removeItem(
-        SESSION_USER_KEY
-    );
-
+    storeUserCache(null);
     renderHeader();
+    emit("logout");
+
+    if (wasSignedIn) {
+        api("/api/v1/auth/logout", { method: "POST", auth: false }).catch(() => {});
+    }
 
     if (notify) {
         showToast(
@@ -659,8 +682,24 @@ function signOut(notify = true) {
     }
 }
 
+// Восстанавливает сессию из куки при загрузке страницы.
+async function restoreSession() {
+    try {
+        const me = await api("/api/v1/me");
+        setSession(me);
+        emit("session", { user: state.user });
+        refreshSocialState();
+    } catch {
+        if (state.user) {
+            state.user = null;
+            storeUserCache(null);
+            renderHeader();
+        }
+    }
+}
+
 function requireAuth() {
-    if (state.token) {
+    if (isSignedIn()) {
         return true;
     }
 
@@ -742,56 +781,46 @@ function applyTheme(theme) {
     }
 }
 
+// Маршруты с id: #/movie/258687, #/user/4, #/messages/4.
+const ID_ROUTES = [
+    [/^#\/movie\/(\d+)$/, "movie"],
+    [/^#\/user\/(\d+)$/, "user"],
+    [/^#\/messages\/(\d+)$/, "messages"],
+];
+
+const STATIC_ROUTES = {
+    "#/favorites": "favorites",
+    "#/profile": "profile",
+    "#/messages": "messages",
+};
+
 function currentRoute() {
     const hash =
         decodeURIComponent(
             location.hash || "#/"
         );
 
-    const movie =
-        /^#\/movie\/(\d+)$/.exec(hash);
+    for (const [pattern, kind] of ID_ROUTES) {
+        const match = pattern.exec(hash);
 
-    if (
-        movie &&
-        isPositiveID(movie[1])
-    ) {
-        return {
-            kind: "movie",
-            id: Number(movie[1]),
-        };
+        if (match && isPositiveID(match[1])) {
+            return { kind, id: Number(match[1]) };
+        }
     }
 
-    if (hash === "#/favorites") {
-        return {
-            kind: "favorites",
-        };
-    }
-
-    if (hash === "#/profile") {
-        return {
-            kind: "profile",
-        };
-    }
-
-    return {
-        kind: "catalog",
-    };
+    return { kind: STATIC_ROUTES[hash] || "catalog" };
 }
 
+const ROUTE_TITLES = {
+    movie: "Фильм — treviewer",
+    favorites: "Моё кино — treviewer",
+    profile: "Профиль — treviewer",
+    user: "Профиль — treviewer",
+    messages: "Сообщения — treviewer",
+};
+
 function titleForRoute(route) {
-    if (route.kind === "movie") {
-        return "Фильм — treviewer";
-    }
-
-    if (route.kind === "favorites") {
-        return "Моё кино — treviewer";
-    }
-
-    if (route.kind === "profile") {
-        return "Профиль — treviewer";
-    }
-
-    return "treviewer";
+    return ROUTE_TITLES[route.kind] || "treviewer";
 }
 
 async function navigate() {
@@ -827,6 +856,14 @@ async function navigate() {
     if (route.kind === "profile") {
         state.accountTab = "profile";
         return renderAccount();
+    }
+
+    if (route.kind === "user" && ext.profile) {
+        return ext.profile.renderUser(route.id);
+    }
+
+    if (route.kind === "messages" && ext.messenger) {
+        return ext.messenger.renderMessages(route.id || 0);
     }
 
     /*
@@ -2233,9 +2270,11 @@ async function renderMovie(id) {
                 movie
             ),
 
-            createMarkSection(
-                movie
-            ),
+            ext.profile
+                ? ext.profile.createReviewSection(movie)
+                : createMarkSection(movie),
+
+            ext.profile?.createTagSection(movie),
 
             createCommentsSection(
                 id,
@@ -2247,7 +2286,7 @@ async function renderMovie(id) {
             )
         );
 
-        if (state.token) {
+        if (isSignedIn()) {
             refreshSocialState();
         }
     } catch (error) {
@@ -2475,6 +2514,10 @@ function createDetailHero(
         });
 
     actions.append(
+        ext.messenger?.createShareButton(movie) || "",
+
+        ext.profile?.createFavoriteMovieButton(movie) || "",
+
         button(
             state.favorites.has(
                 Number(movie?.id)
@@ -2482,7 +2525,7 @@ function createDetailHero(
                 ? "♥ В избранном"
                 : "♡ В избранное",
 
-            "subtle",
+            "subtle favorite-toggle",
 
             () =>
                 toggleFavorite(
@@ -2655,7 +2698,7 @@ function createMarkSection(
                         "mark-note",
 
                     text:
-                        state.token
+                        isSignedIn()
                             ? "Выберите от 1 до 10"
                             : "Войдите, чтобы оценить",
                 }),
@@ -2713,7 +2756,7 @@ function createMarkSection(
 }
 
 async function refreshSocialState() {
-    if (!state.token) {
+    if (!isSignedIn()) {
         return;
     }
 
@@ -2860,9 +2903,7 @@ async function toggleFavorite(
             : state.favorites.add(id);
 
         const control =
-            actions?.querySelectorAll(
-                "button"
-            )[1];
+            actions?.querySelector(".favorite-toggle");
 
         if (control) {
             control.textContent =
@@ -2996,7 +3037,7 @@ function createCommentsSection(
         )
     );
 
-    if (state.token) {
+    if (isSignedIn()) {
         section.append(
             createCommentForm(
                 movieID
@@ -3056,14 +3097,8 @@ function createCommentsSection(
             })
         );
     } else {
-        comments.forEach(
-            (comment) =>
-                list.append(
-                    createComment(
-                        comment,
-                        movieID
-                    )
-                )
+        buildCommentTree(comments).forEach(({ root, replies }) =>
+            list.append(createCommentThread(root, replies, movieID))
         );
     }
 
@@ -3094,11 +3129,11 @@ function createComment(
         });
 
     const author =
-        node("button", {
-            type: "button",
-
+        node("a", {
             className:
                 "comment-author",
+
+            href: `#/user/${userID}`,
 
             text:
                 cleanText(
@@ -3106,13 +3141,6 @@ function createComment(
                         "Пользователь",
                     50
                 ),
-
-            on: {
-                click: () =>
-                    openPublicProfile(
-                        userID
-                    ),
-            },
         });
 
     const header =
@@ -3169,7 +3197,128 @@ function createComment(
         })
     );
 
+    if (isSignedIn()) {
+        item.append(
+            node("button", {
+                type: "button",
+                className: "text-button reply-button",
+                text: "Ответить",
+                on: { click: () => openReplyForm(item, comment, movieID) },
+            })
+        );
+    }
+
     return item;
+}
+
+// Ответы хранят id корня ветки, поэтому ветка всегда одного уровня.
+function buildCommentTree(comments) {
+    const roots = [];
+    const replies = new Map();
+    const ids = new Set(comments.map((c) => Number(c.id)));
+
+    comments.forEach((comment) => {
+        const parent = Number(comment.parent_id) || 0;
+
+        if (parent && ids.has(parent)) {
+            if (!replies.has(parent)) {
+                replies.set(parent, []);
+            }
+            replies.get(parent).push(comment);
+        } else {
+            roots.push(comment);
+        }
+    });
+
+    return roots.map((root) => ({
+        root,
+        replies: (replies.get(Number(root.id)) || []).sort((x, y) => x.id - y.id),
+    }));
+}
+
+const VISIBLE_REPLIES = 2;
+
+function createCommentThread(root, replies, movieID) {
+    const thread = node("div", { className: "comment-thread" });
+    const repliesBox = node("div", { className: "comment-replies" });
+
+    thread.append(createComment(root, movieID), repliesBox);
+
+    replies.forEach((reply, index) => {
+        const element = createComment(reply, movieID);
+        element.hidden = index < replies.length - VISIBLE_REPLIES;
+        repliesBox.append(element);
+    });
+
+    const hidden = replies.length - VISIBLE_REPLIES;
+
+    if (hidden > 0) {
+        const more = button(`Показать ещё ответы: ${hidden}`, "text-button show-replies", () => {
+            repliesBox.querySelectorAll(".comment[hidden]").forEach((el) => {
+                el.hidden = false;
+            });
+            more.remove();
+        });
+        repliesBox.prepend(more);
+    }
+
+    return thread;
+}
+
+function openReplyForm(item, comment, movieID) {
+    const thread = item.closest(".comment-thread");
+    const repliesBox = thread?.querySelector(".comment-replies");
+
+    if (!repliesBox || thread.querySelector(".reply-form")) {
+        thread?.querySelector(".reply-form textarea")?.focus();
+        return;
+    }
+
+    const textarea = node("textarea", {
+        value: `${cleanText(comment.author_name, 50)}, `,
+        attrs: { maxlength: MAX_COMMENT_LENGTH, rows: 2, "aria-label": "Текст ответа" },
+    });
+
+    const form = node("form", {
+        className: "comment-form reply-form",
+        on: {
+            submit: async (event) => {
+                event.preventDefault();
+                const text = cleanText(textarea.value, MAX_COMMENT_LENGTH);
+
+                if (!validateComment(text)) {
+                    return;
+                }
+
+                try {
+                    const created = await api(`/api/v1/movies/${movieID}/comments`, {
+                        method: "POST",
+                        body: { text, parent_id: Number(comment.id) },
+                    });
+
+                    form.replaceWith(createComment({
+                        id: created?.id,
+                        user_id: state.user?.id,
+                        author_name: state.user?.display_name,
+                        text,
+                        parent_id: Number(comment.parent_id) || Number(comment.id),
+                    }, movieID));
+                } catch (error) {
+                    showToast(readApiError(error), "error");
+                }
+            },
+        },
+    }, [
+        textarea,
+        node("div", { className: "form-actions" }, [
+            button("Ответить", "primary compact", null, { attrs: { type: "submit" } }),
+            button("Отмена", "subtle compact", () => form.remove()),
+        ]),
+    ]);
+
+    repliesBox.append(form);
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
 }
 
 function createCommentForm(
@@ -3406,8 +3555,9 @@ function prependComment(
     }
 
     list.prepend(
-        createComment(
+        createCommentThread(
             comment,
+            [],
             movieID
         )
     );
@@ -3600,7 +3750,12 @@ async function deleteComment(
                     }
                 );
 
-                item.remove();
+                // У корневого комментария вместе с ним удаляются и ответы (каскад в БД).
+                const thread = item.parentElement?.classList.contains("comment-thread")
+                    ? item.parentElement
+                    : item;
+
+                thread.remove();
 
                 showToast(
                     "Комментарий удалён.",
@@ -4110,10 +4265,8 @@ function openAuthModal(
                         }
                     );
 
-                setSession(
-                    result?.token,
-                    result?.user
-                );
+                setSession(result?.user);
+                emit("login", { user: state.user, password });
 
                 closeModal();
 
@@ -4189,113 +4342,9 @@ function openAuthModal(
     openModal(content);
 }
 
-async function openPublicProfile(
-    id
-) {
-    if (
-        !isPositiveID(id)
-    ) {
-        return;
-    }
-
-    const content =
-        node("div", {}, [
-            createModalHeader(
-                "Профиль"
-            ),
-        ]);
-
-    openModal(content);
-
-    content.append(
-        node("p", {
-            className:
-                "muted",
-
-            text:
-                "Загрузка…",
-        })
-    );
-
-    try {
-        const profile =
-            await api(
-                `/api/v1/users/${id}`,
-                {
-                    auth: false,
-                }
-            );
-
-        clear(content);
-
-        content.append(
-            createModalHeader(
-                "Профиль"
-            )
-        );
-
-        const summary =
-            node(
-                "div",
-                {
-                    className:
-                        "profile-summary",
-                },
-                [
-                    node("h3", {
-                        text:
-                            cleanText(
-                                profile?.display_name ||
-                                    "Пользователь",
-                                50
-                            ),
-                    }),
-
-                    node("p", {
-                        className:
-                            "muted",
-
-                        text:
-                            `Пользователь #${id}`,
-                    }),
-                ]
-            );
-
-        if (
-            state.user?.id !== id
-        ) {
-            summary.append(
-                button(
-                    "Добавить в друзья",
-                    "primary",
-                    () =>
-                        addFriend(id)
-                )
-            );
-        }
-
-        content.append(
-            summary
-        );
-    } catch (error) {
-        clear(content);
-
-        content.append(
-            createModalHeader(
-                "Профиль"
-            ),
-
-            node("p", {
-                className:
-                    "error-state",
-
-                text:
-                    readApiError(
-                        error
-                    ),
-            })
-        );
-    }
+function openPublicProfile(id) {
+    closeModal();
+    location.hash = `#/user/${Number(id)}`;
 }
 
 async function addFriend(id) {
@@ -4483,12 +4532,7 @@ async function renderAccount() {
                 ),
         };
 
-        sessionStorage.setItem(
-            SESSION_USER_KEY,
-            JSON.stringify(
-                state.user
-            )
-        );
+        storeUserCache(state.user);
 
         renderHeader();
 
@@ -4545,9 +4589,9 @@ async function renderAccountTab() {
         state.accountTab ===
         "marks"
     ) {
-        return renderMarksTab(
-            target
-        );
+        return ext.profile
+            ? ext.profile.renderMyReviews(target)
+            : renderMarksTab(target);
     }
 
     return renderFriendsTab(
@@ -4605,12 +4649,7 @@ function createProfileTab() {
                             state.user.display_name =
                                 value;
 
-                            sessionStorage.setItem(
-                                SESSION_USER_KEY,
-                                JSON.stringify(
-                                    state.user
-                                )
-                            );
+                            storeUserCache(state.user);
 
                             renderHeader();
 
@@ -4818,6 +4857,12 @@ function createProfileTab() {
                     }
                 );
 
+                // Ключ сообщений зашифрован паролем — перешифровываем его новым.
+                emit("password-changed", {
+                    oldPassword: oldPassword.value,
+                    newPassword: newPassword.value,
+                });
+
                 oldPassword.value =
                     "";
 
@@ -4871,6 +4916,7 @@ function createProfileTab() {
     );
 
     grid.append(
+        ext.profile?.createSettingsPanel() || "",
         info,
         password,
         danger
@@ -5562,9 +5608,34 @@ function boot() {
         }
     );
 
+    initFeatures();
     renderHeader();
 
     navigate();
+    restoreSession();
+}
+
+function initFeatures() {
+    const core = Object.freeze({
+        CONFIG, state, api, ApiError, node, button, clear, $, setMain,
+        showToast, readApiError, openModal, closeModal, createModalHeader,
+        openConfirmModal, requireAuth, isSignedIn, cleanText, isPositiveID,
+        fetchMovies, posterElement, createMovieCard, createSkeletons,
+        readableType, formatNumber, mediaUrl, on, emit, navigate,
+        createHyena, currentRoute, addFriend, ext,
+    });
+
+    const features = Array.isArray(globalThis.TREVIEWER_FEATURES)
+        ? globalThis.TREVIEWER_FEATURES
+        : [];
+
+    features.forEach((init) => {
+        const feature = init(core);
+
+        if (feature?.name) {
+            ext[feature.name] = feature;
+        }
+    });
 }
 
 try {
@@ -5611,6 +5682,12 @@ if (typeof module === "object" && module.exports) {
         formatNumber,
         pluralFilms,
         readableType,
+        ext,
+        on,
+        emit,
+        mediaUrl,
+        isSignedIn,
+        setSession,
     };
 }
 
