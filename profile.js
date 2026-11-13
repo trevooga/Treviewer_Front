@@ -468,7 +468,10 @@ function feature(core) {
 
         const save = button("Сохранить тег", "primary", async () => {
             try {
-                await api(`/api/v1/me/tags/${movie.id}`, { method: "PUT", body: { ...tag, text: tag.text.trim() } });
+                // Только поля тега: сервер отклоняет неизвестные поля (например, art_id из ответа API).
+                const body = { text: tag.text.trim(), color: tag.color };
+                TAG_STYLES.forEach(([key]) => { body[key] = Boolean(tag[key]); });
+                await api(`/api/v1/me/tags/${movie.id}`, { method: "PUT", body });
                 showToast("Тег сохранён.", "success");
             } catch (error) {
                 showToast(readApiError(error), "error");

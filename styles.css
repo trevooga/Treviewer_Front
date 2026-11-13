@@ -123,10 +123,8 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 /* Мягкие световые пятна за стеклом */
 .ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; contain: strict; }
 .ambient span { position: absolute; width: 60vmax; aspect-ratio: 1; border-radius: 50%; opacity: .9; contain: strict; }
-.ambient span:first-child { top: -18vmax; right: -10vmax; background: radial-gradient(closest-side, var(--glow-1), transparent); animation: float-a 22s ease-in-out infinite alternate; }
-.ambient span:last-child { bottom: -22vmax; left: -14vmax; background: radial-gradient(closest-side, var(--glow-2), transparent); animation: float-b 28s ease-in-out infinite alternate; }
-@keyframes float-a { to { transform: translate(-8vmax, 10vmax) scale(1.12); } }
-@keyframes float-b { to { transform: translate(10vmax, -6vmax) scale(.92); } }
+.ambient span:first-child { top: -18vmax; right: -10vmax; background: radial-gradient(closest-side, var(--glow-1), transparent); }
+.ambient span:last-child { bottom: -22vmax; left: -14vmax; background: radial-gradient(closest-side, var(--glow-2), transparent); }
 
 /* ---------- Шапка ---------- */
 
@@ -214,11 +212,15 @@ h1 { margin-bottom: 1rem; font-family: var(--font-display); font-size: clamp(2re
 
 .hyena { display: block; width: 100%; height: auto; overflow: visible; }
 .hyena-body, .hyena-tail { fill: currentColor; }
-.hyena-eye { fill: var(--bg); transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; }
-.hyena-tail { transform-box: fill-box; transform-origin: 0% 0%; animation: wag 2.4s ease-in-out infinite; }
+.hyena-eye { fill: var(--bg); transform-box: fill-box; transform-origin: center; animation: blink .3s ease-in-out 1.8s 2; }
+.hyena-tail { transform-box: fill-box; transform-origin: 0% 0%; animation: wag 1.2s ease-in-out .6s 3; }
+.hyena:hover .hyena-tail, .brand:hover .hyena-tail { animation: wag-again 1.2s ease-in-out 3; }
+.hyena:hover .hyena-eye { animation: blink-again .3s ease-in-out; }
 .hyena-hero { width: min(100%, 340px); color: var(--accent); }
 @keyframes wag { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(10deg); } }
-@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes wag-again { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(10deg); } }
+@keyframes blink { 50% { transform: scaleY(.1); } }
+@keyframes blink-again { 50% { transform: scaleY(.1); } }
 
 .search-panel {
   position: relative;

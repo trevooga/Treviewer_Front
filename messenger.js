@@ -8,8 +8,13 @@
 (() => {
 "use strict";
 
-const POLL_VISIBLE_MS = 4000;
-const POLL_HIDDEN_MS = 20000;
+// Опрос: часто, пока что-то происходит, и всё реже в тишине. В фоновой вкладке опроса нет.
+const POLL_ACTIVE_MS = 5000;
+const POLL_MAX_MS = 30000;
+// Пока открыт чат, новые сообщения должны приходить быстро.
+const POLL_CHAT_MAX_MS = 8000;
+const POLL_BACKOFF = 1.6;
+const REFRESH_DEBOUNCE_MS = 1500;
 const MAX_STACK = 3;
 const STACK_TTL_MS = 10000;
 const MAX_SHARE_RECIPIENTS = 5;
@@ -58,6 +63,7 @@ function feature(core) {
         identity: null, // { uid, privateKey, publicKey }
         cursor: "",
         timer: 0,
+        interval: POLL_ACTIVE_MS,
         polling: false,
         notifications: [],
         vault: null,
@@ -314,7 +320,41 @@ function feature(core) {
 
     function schedulePoll(delay) {
         window.clearTimeout(session.timer);
+        session.timer = 0;
+        // Во фоновой вкладке не опрашиваем: при возврате сразу проверим (см. visibilitychange).
+        if (document.hidden) {
+            return;
+        }
         session.timer = window.setTimeout(poll, delay);
+    }
+
+    function isChatVisible() {
+        return [...document.querySelectorAll(".thread")].some((thread) => thread.offsetParent !== null);
+    }
+
+    // Пользователь что-то делает или пришло событие — снова проверяем часто.
+    function speedUpPolling() {
+        if (!isUnlocked()) {
+            return;
+        }
+        const wasSlow = session.interval > POLL_ACTIVE_MS;
+        session.interval = POLL_ACTIVE_MS;
+        if (wasSlow) {
+            schedulePoll(0);
+        }
+    }
+
+    // Обновление счётчика и списка диалогов не чаще раза в REFRESH_DEBOUNCE_MS.
+    let refreshTimer = 0;
+    function scheduleRefresh() {
+        window.clearTimeout(refreshTimer);
+        refreshTimer = window.setTimeout(() => {
+            refreshUnread();
+            const dialogList = document.querySelector(".messages-page .dialog-list");
+            if (dialogList) {
+                loadDialogs(dialogList, core.currentRoute().id || 0);
+            }
+        }, REFRESH_DEBOUNCE_MS);
     }
 
     function stopPolling() {
@@ -336,18 +376,19 @@ function feature(core) {
             }
             if (updates.length) {
                 idb.set(`cursor:${session.identity.uid}`, session.cursor);
-                refreshUnread();
-                const dialogList = document.querySelector(".messages-page .dialog-list");
-                if (dialogList) {
-                    loadDialogs(dialogList, core.currentRoute().id || 0);
-                }
+                scheduleRefresh();
+                session.interval = POLL_ACTIVE_MS;
+            } else {
+                const cap = isChatVisible() ? POLL_CHAT_MAX_MS : POLL_MAX_MS;
+                session.interval = Math.min(cap, Math.round(session.interval * POLL_BACKOFF));
             }
         } catch {
-            // Сеть пропала — попробуем на следующем круге.
+            // Сеть пропала — пробуем реже, чтобы не гонять радиомодуль телефона впустую.
+            session.interval = POLL_MAX_MS;
         } finally {
             session.polling = false;
             if (isUnlocked()) {
-                schedulePoll(document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
+                schedulePoll(session.interval);
             }
         }
     }
@@ -1069,9 +1110,16 @@ function feature(core) {
     core.$("#notify-button")?.addEventListener("click", () => (panel.view ? closePanel() : openPanel("list")));
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden && isUnlocked()) {
+            session.interval = POLL_ACTIVE_MS;
             schedulePoll(0);
         }
     });
+
+    // Активность пользователя возвращает быстрый опрос (не чаще раза в 5 секунд — см. speedUpPolling).
+    for (const type of ["pointerdown", "keydown"]) {
+        document.addEventListener(type, speedUpPolling, { passive: true, capture: true });
+    }
+    window.addEventListener("online", () => speedUpPolling());
 
     return {
         name: "messenger",
