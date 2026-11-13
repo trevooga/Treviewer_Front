@@ -245,8 +245,14 @@ function feature(core) {
         return users.get(id);
     }
 
+    // Небольшой кэш фильмов из вложений: самые старые записи вытесняются.
+    const MOVIE_CACHE_LIMIT = 100;
+
     async function movieInfo(id) {
         if (!movieCache.has(id)) {
+            if (movieCache.size >= MOVIE_CACHE_LIMIT) {
+                movieCache.delete(movieCache.keys().next().value);
+            }
             movieCache.set(id, core.fetchMovies([id]).then((list) => list[0] || null));
         }
         return movieCache.get(id);

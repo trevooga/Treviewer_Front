@@ -585,7 +585,11 @@ function feature(core) {
                     try {
                         const blob = await resizeImage(file, spec);
                         await api(`/api/v1/me/media/${kind}`, { method: "PUT", rawBody: blob, contentType: "image/jpeg" });
-                        preview.replaceChildren(node("img", { attrs: { src: URL.createObjectURL(blob), alt: "" } }));
+                        const objectUrl = URL.createObjectURL(blob);
+                        const img = node("img", { attrs: { src: objectUrl, alt: "" } });
+                        // Картинка уже декодирована — blob больше не нужен в памяти.
+                        img.addEventListener("load", () => URL.revokeObjectURL(objectUrl), { once: true });
+                        preview.replaceChildren(img);
                         showToast(spec.saved, "success");
                         onChange();
                     } catch (error) {
