@@ -5595,6 +5595,11 @@ function boot() {
         navigate
     );
 
+    // В фоновой вкладке декоративные анимации ставятся на паузу (см. .page-hidden в styles.css).
+    document.addEventListener("visibilitychange", () => {
+        document.documentElement.classList.toggle("page-hidden", document.hidden);
+    });
+
     window.addEventListener(
         "keydown",
         (event) => {

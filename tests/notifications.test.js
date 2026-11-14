@@ -39,3 +39,23 @@ test("review overall is the average of seven criteria", () => {
     const overall = app.ext.profile.overallOf({ atmosphere: 10, sound: 10, acting: 9, graphics: 9, sets: 8, plot: 9, complexity: 8 });
     assert.equal(overall, 9);
 });
+
+test("saving an existing tag sends only tag fields", async () => {
+    const { mockApi, json, resetApi, waitFor } = require("./setup");
+    resetApi();
+    app.state.user = { id: 1, display_name: "Тест", avatar_url: "" };
+
+    let body = null;
+    mockApi("GET /api/v1/users/1/tags", () => json(200, { data: [{ art_id: 7, text: "Было", color: "#e0821a", bold: true, glow: false, pixel: false, underline: false }] }));
+    mockApi("PUT /api/v1/me/tags/7", ({ init }) => { body = JSON.parse(init.body); return new Response(null, { status: 204 }); });
+
+    const section = app.ext.profile.createTagSection({ id: 7 });
+    document.body.append(section);
+    const save = await waitFor(() => [...section.querySelectorAll("button")].find((b) => b.textContent === "Сохранить тег"));
+    save.click();
+    await waitFor(() => body);
+
+    assert.deepEqual(Object.keys(body).sort(), ["bold", "color", "glow", "pixel", "text", "underline"]);
+    assert.equal(body.text, "Было");
+    section.remove();
+});
