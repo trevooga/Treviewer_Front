@@ -1,5 +1,9 @@
 # Docker-образ фронтенда treviewer: nginx без root раздаёт статику и проксирует /api на бэкенд.
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM ghcr.io/nginx/nginx-unprivileged:1.30.8-alpine
+
+# Обновляем библиотеки Alpine до версий с опубликованными исправлениями безопасности.
+USER root
+RUN apk upgrade --no-cache libexpat libxml2 zlib
 
 # Адрес бэкенда, на который проксируются /api/ и /health. Переопределяется при запуске:
 #   docker run -e API_UPSTREAM=http://host.docker.internal:9999 ...

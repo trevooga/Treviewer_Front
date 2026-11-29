@@ -71,8 +71,6 @@ Object.assign(globalThis, {
     localStorage: window.localStorage,
     fetch: fakeFetch,
     Node: window.Node,
-    btoa: window.btoa,
-    atob: window.atob,
     HTMLElement: window.HTMLElement,
     Event: window.Event,
 });

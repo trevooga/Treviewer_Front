@@ -498,7 +498,9 @@ async function api(path, options = {}) {
     const abort = () =>
         controller.abort();
 
-    if (options.signal) {
+    if (options.signal?.aborted) {
+        controller.abort();
+    } else if (options.signal) {
         options.signal.addEventListener(
             "abort",
             abort,
@@ -584,6 +586,7 @@ async function api(path, options = {}) {
 
             if (
                 response.status === 401 &&
+                !controller.signal.aborted &&
                 options.auth !== false
             ) {
                 signOut(false);
