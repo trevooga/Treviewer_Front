@@ -159,7 +159,7 @@ python -m http.server 4173
 
 ## Запуск в Docker
 
-Образ — `nginx-unprivileged:alpine` (без root, порт 8080, healthcheck) со статикой. Адрес API задаётся переменной `API_UPSTREAM`.
+Образ — `ghcr.io/nginx/nginx-unprivileged:1.30.8-alpine` (без root, порт 8080, healthcheck) со статикой. Адрес API задаётся переменной `API_UPSTREAM`.
 
 ```bash
 docker build -t treviewer-front:latest .
@@ -257,9 +257,23 @@ server {
     location / { try_files $uri $uri/ /index.html; }
     location ~* \.(js|css|html)$ { add_header Cache-Control "no-cache"; }
 
+    location = /api/v1/me/events {
+        proxy_pass http://127.0.0.1:9999;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 75s;
+        gzip off;
+    }
+
     location /api/ {
         proxy_pass http://127.0.0.1:9999;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -337,7 +351,7 @@ curl -s https://example.com/api/v1/movies/258687/player
 - Строгая CSP: только свои скрипты и стили, запросы — только на свой домен, фреймы — только kinodivbox.
 - Весь пользовательский текст выводится через `textContent`, без `innerHTML`.
 - Ссылка на плеер проверяется по `trustedPlayerOrigins`, у `iframe` — `sandbox` и `referrerpolicy="no-referrer"`.
-- `fetch` с `credentials: "omit"` и `redirect: "error"`, токен — в `sessionStorage`.
+- API и поток событий используют сессионную HttpOnly-куки на домене сайта. Обычные запросы `fetch` отправляются с `credentials: "same-origin"` и `redirect: "error"`.
 - Помните: kinodivbox — сторонний сайт, который подгружает чужие плееры и рекламу.
 
 ## Нагрузка на устройство
@@ -346,13 +360,15 @@ curl -s https://example.com/api/v1/movies/258687/player
 
 - **В простое ничего не анимируется.** Гиена виляет хвостом при появлении и при наведении; фоновые пятна статичны.
   Анимации появления после окончания снимаются со своих GPU-слоёв (`animation-fill-mode: backwards`).
-- **Опрос сообщений адаптивный:** каждые 5 с, пока что-то происходит; в тишине интервал растёт до 30 с
-  (до 8 с, пока открыт чат). Клик, ввод текста или возврат на вкладку сразу ускоряют опрос.
-  **В фоновой вкладке опроса нет.**
-- Счётчик непрочитанных и список диалогов обновляются только при новых событиях и не чаще раза в 1,5 с.
+- После открытия ключа сообщений видимая вкладка получает сигналы об изменениях по одному потоку SSE (`/api/v1/me/events`).
+  Поток передаёт тип события. После него браузер запрашивает изменения через авторизованный API и расшифровывает сообщения локально.
+- Браузер догружает изменения по сохранённому курсору при подключении и после возвращения на вкладку.
+  При сбоях поток переподключается с возрастающей задержкой. Пока он недоступен, видимая вкладка проверяет изменения раз в минуту.
+  В фоне и при отсутствии сети поток и повторные запросы ставятся на паузу.
+- Счётчик непрочитанных и список диалогов используют общий запрос. Сигналы, пришедшие подряд, объединяются.
 
-Замер за 2 минуты простоя (Chrome, вошедший пользователь): ~5% одного ядра CPU, 3–4 запроса к API,
-единицы пересчётов стилей.
+На любом внешнем reverse proxy, включая прокси перед Docker-контейнером, для `/api/v1/me/events`
+требуется передача событий без буферизации.
 
 ## Тесты
 

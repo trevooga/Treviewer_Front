@@ -52,6 +52,27 @@ test("api keeps cookies same-origin and skips sign-out logic when auth is false"
     assert.equal(seen.credentials, "same-origin");
 });
 
+test("a delayed session restore cannot replace or clear a newer login", async () => {
+    const responses = [
+        json(404, { error: { code: "NOT_FOUND" } }),
+        json(401, { error: { code: "UNAUTHORIZED" } }),
+        json(200, { data: { id: 1, display_name: "Старый пользователь" } }),
+    ];
+
+    for (const response of responses) {
+        let respond;
+        mockApi("GET /api/v1/me", () => new Promise((resolve) => { respond = resolve; }));
+
+        const restore = app.restoreSession();
+        app.setSession({ id: 2, display_name: "Новый пользователь" });
+        respond(response);
+        await restore;
+
+        assert.equal(app.state.user?.id, 2, `stale status ${response.status}`);
+    }
+    assert.equal(calls.some(({ key }) => key === "POST /api/v1/auth/logout"), false);
+});
+
 test("api turns error payload into ApiError", async () => {
     mockApi("GET /api/v1/movies/0", () =>
         json(400, { error: { code: "INVALID_MOVIE_ID", message: "Movie ID must be a positive integer" } })

@@ -498,7 +498,9 @@ async function api(path, options = {}) {
     const abort = () =>
         controller.abort();
 
-    if (options.signal) {
+    if (options.signal?.aborted) {
+        controller.abort();
+    } else if (options.signal) {
         options.signal.addEventListener(
             "abort",
             abort,
@@ -584,6 +586,7 @@ async function api(path, options = {}) {
 
             if (
                 response.status === 401 &&
+                !controller.signal.aborted &&
                 options.auth !== false
             ) {
                 signOut(false);
@@ -643,6 +646,8 @@ function readApiError(
         : fallback;
 }
 
+let sessionRestoreController;
+
 function setSession(user) {
     if (!isPositiveID(user?.id)) {
         throw new Error(
@@ -650,6 +655,7 @@ function setSession(user) {
         );
     }
 
+    sessionRestoreController?.abort();
     state.user = {
         id: Number(user.id),
         display_name: cleanText(user.display_name, 50),
@@ -663,6 +669,7 @@ function setSession(user) {
 function signOut(notify = true) {
     const wasSignedIn = isSignedIn();
 
+    sessionRestoreController?.abort();
     state.user = null;
     state.favorites.clear();
     state.marks.clear();
@@ -684,16 +691,27 @@ function signOut(notify = true) {
 
 // Восстанавливает сессию из куки при загрузке страницы.
 async function restoreSession() {
+    sessionRestoreController?.abort();
+    const controller = new AbortController();
+    sessionRestoreController = controller;
+
     try {
-        const me = await api("/api/v1/me");
+        const me = await api("/api/v1/me", { signal: controller.signal });
+        if (controller.signal.aborted) {
+            return;
+        }
         setSession(me);
         emit("session", { user: state.user });
         refreshSocialState();
     } catch {
-        if (state.user) {
+        if (!controller.signal.aborted && state.user) {
             state.user = null;
             storeUserCache(null);
             renderHeader();
+        }
+    } finally {
+        if (sessionRestoreController === controller) {
+            sessionRestoreController = undefined;
         }
     }
 }
@@ -5693,6 +5711,7 @@ if (typeof module === "object" && module.exports) {
         mediaUrl,
         isSignedIn,
         setSession,
+        restoreSession,
     };
 }
 

@@ -8,13 +8,14 @@
 (() => {
 "use strict";
 
-// Опрос: часто, пока что-то происходит, и всё реже в тишине. В фоновой вкладке опроса нет.
-const POLL_ACTIVE_MS = 5000;
-const POLL_MAX_MS = 30000;
-// Пока открыт чат, новые сообщения должны приходить быстро.
-const POLL_CHAT_MAX_MS = 8000;
-const POLL_BACKOFF = 1.6;
 const REFRESH_DEBOUNCE_MS = 1500;
+const MESSAGE_COALESCE_MS = 150;
+const UPDATES_PAGE_SIZE = 200;
+const SSE_RETRY_MIN_MS = 1000;
+const SSE_RETRY_MAX_MS = 60000;
+const SSE_READY_TIMEOUT_MS = 15000;
+const SSE_STABLE_MS = 15000;
+const FALLBACK_MS = 60000;
 const MAX_STACK = 3;
 const STACK_TTL_MS = 10000;
 const MAX_SHARE_RECIPIENTS = 5;
@@ -61,10 +62,6 @@ function feature(core) {
 
     const session = {
         identity: null, // { uid, privateKey, publicKey }
-        cursor: "",
-        timer: 0,
-        interval: POLL_ACTIVE_MS,
-        polling: false,
         notifications: [],
         vault: null,
     };
@@ -80,12 +77,16 @@ function feature(core) {
     async function onLogin({ user, password }) {
         try {
             await unlockWithPassword(user.id, password);
+            if (state.user === user) {
+                rerenderIfMessagesOpen();
+            }
         } catch (error) {
             showToast(readApiError(error, "Не удалось открыть ключ сообщений."), "error");
         }
     }
 
     async function unlockWithPassword(uid, password) {
+        const user = state.user;
         let bundle = null;
         try {
             bundle = await api("/api/v1/me/keys");
@@ -96,7 +97,7 @@ function feature(core) {
         }
 
         if (!bundle) {
-            await createIdentity(uid, password);
+            await createIdentity(user, uid, password);
             return;
         }
 
@@ -106,40 +107,53 @@ function feature(core) {
         } catch {
             throw new core.ApiError("Ключ сообщений не подошёл к паролю. Войдите заново.");
         }
-        await saveIdentity(uid, privateKey, bundle.public_key);
+        await saveIdentity(user, uid, privateKey, bundle.public_key);
     }
 
-    async function createIdentity(uid, password) {
+    async function createIdentity(user, uid, password) {
         const pair = await E2E.generateIdentity();
         const publicKey = await E2E.exportPublicKey(pair.publicKey);
         const wrapped = await E2E.wrapPrivateKey(pair.privateKey, password);
 
+        if (state.user !== user) {
+            return;
+        }
         await api("/api/v1/me/keys", { method: "PUT", body: { public_key: publicKey, ...wrapped } });
 
         // В браузере храним копию, которую нельзя извлечь из CryptoKey.
         const privateKey = await E2E.unwrapPrivateKey(wrapped, password, false);
-        await saveIdentity(uid, privateKey, publicKey);
+        await saveIdentity(user, uid, privateKey, publicKey);
     }
 
-    async function saveIdentity(uid, privateKey, publicKey) {
+    async function saveIdentity(user, uid, privateKey, publicKey) {
+        if (state.user !== user) {
+            return;
+        }
         session.identity = { uid, privateKey, publicKey };
         await idb.set(`identity:${uid}`, { privateKey, publicKey });
-        await startMessaging();
+        if (state.user === user) {
+            await startMessaging();
+        }
     }
 
     async function onSession({ user }) {
         const stored = await idb.get(`identity:${user.id}`);
+        if (state.user !== user) {
+            return;
+        }
         if (stored?.privateKey) {
             session.identity = { uid: user.id, ...stored };
         }
         await startMessaging();
-        rerenderIfMessagesOpen();
+        if (state.user === user) {
+            rerenderIfMessagesOpen();
+        }
     }
 
-    // Страница сообщений могла отрисоваться до того, как ключ загрузился из IndexedDB.
+    // При открытии ключа текущая страница сообщений может показывать форму гостя или пароль.
     function rerenderIfMessagesOpen() {
         const route = core.currentRoute();
-        if (route.kind === "messages" && isUnlocked() && document.querySelector(".messages-page .unlock-form")) {
+        if (route.kind === "messages" && isUnlocked() && document.querySelector(".messages-page .empty, .messages-page .unlock-form")) {
             renderMessages(route.id || 0);
         }
     }
@@ -157,56 +171,73 @@ function feature(core) {
 
     async function onLogout() {
         const uid = session.identity?.uid;
-        stopPolling();
+        stopListening();
         session.identity = null;
         session.notifications = [];
         session.vault = null;
         peerKeys.clear();
         conversationKeys.clear();
+        users.clear();
+        threadListeners.clear();
+        paintBadges(0);
+        paintNotifyBadge();
+        stack.length = 0;
+        renderStack(stack);
+        closePanel();
+        core.$("#notify-button")?.setAttribute("hidden", "");
+        if (core.$(".compose-modal")) {
+            core.closeModal();
+        }
+        if (core.currentRoute().kind === "messages") {
+            renderMessages(0);
+        }
         if (uid) {
             await idb.del(`identity:${uid}`);
         }
-        paintBadges(0);
-        renderStack([]);
-        closePanel();
-        core.$("#notify-button")?.setAttribute("hidden", "");
     }
 
     function isUnlocked() {
         return Boolean(session.identity?.privateKey) && session.identity.uid === state.user?.id;
     }
 
-    async function peerPublicKey(peerId) {
+    async function peerPublicKey(peerId, identity, signal) {
         if (!peerKeys.has(peerId)) {
-            const res = await api(`/api/v1/users/${peerId}/public-key`);
-            peerKeys.set(peerId, await E2E.importPublicKey(res.public_key));
+            const res = await api(`/api/v1/users/${peerId}/public-key`, { signal });
+            const key = await E2E.importPublicKey(res.public_key);
+            if (session.identity === identity) {
+                peerKeys.set(peerId, key);
+            }
+            return key;
         }
         return peerKeys.get(peerId);
     }
 
-    async function dialogKey(peerId) {
+    async function dialogKey(peerId, identity = session.identity, signal) {
         if (!conversationKeys.has(peerId)) {
             const key = await E2E.conversationKey(
-                session.identity.privateKey,
-                await peerPublicKey(peerId),
-                session.identity.uid,
+                identity.privateKey,
+                await peerPublicKey(peerId, identity, signal),
+                identity.uid,
                 peerId
             );
-            conversationKeys.set(peerId, key);
+            if (session.identity === identity) {
+                conversationKeys.set(peerId, key);
+            }
+            return key;
         }
         return conversationKeys.get(peerId);
     }
 
-    function peerOf(message) {
-        return message.sender_id === session.identity?.uid ? message.recipient_id : message.sender_id;
+    function peerOf(message, identity) {
+        return message.sender_id === identity?.uid ? message.recipient_id : message.sender_id;
     }
 
-    async function decrypt(message) {
+    async function decrypt(message, identity = session.identity, signal) {
         if (message.deleted) {
             return { deleted: true };
         }
         try {
-            return await E2E.decryptMessage(await dialogKey(peerOf(message)), message);
+            return await E2E.decryptMessage(await dialogKey(peerOf(message, identity), identity, signal), message);
         } catch {
             return { broken: true };
         }
@@ -240,13 +271,18 @@ function feature(core) {
         }
     }
 
-    async function userBrief(id) {
+    async function userBrief(id, identity = session.identity, signal) {
         if (!users.has(id)) {
+            let user;
             try {
-                rememberUser(await api(`/api/v1/users/${id}`));
+                user = await api(`/api/v1/users/${id}`, { signal });
             } catch {
-                users.set(id, { id, display_name: `Пользователь #${id}`, avatar_url: "" });
+                user = { id, display_name: `Пользователь #${id}`, avatar_url: "" };
             }
+            if (session.identity === identity && !signal?.aborted) {
+                rememberUser(user);
+            }
+            return user;
         }
         return users.get(id);
     }
@@ -290,119 +326,289 @@ function feature(core) {
             : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     }
 
-    // ---------- Опрос обновлений ----------
+    // ---------- Обновления сообщений ----------
+
+    let realtime = null;
+    let conversationsRequest = null;
 
     async function startMessaging() {
-        if (!isUnlocked()) {
-            core.$("#notify-button")?.removeAttribute("hidden");
-            return;
-        }
         core.$("#notify-button")?.removeAttribute("hidden");
-        await loadNotifications();
-
-        if (!session.cursor) {
-            session.cursor = (await idb.get(`cursor:${session.identity.uid}`)) || (await initialCursor());
+        const identity = session.identity;
+        if (!isUnlocked() || realtime?.identity === identity) {
+            return;
         }
-        refreshUnread();
-        schedulePoll(0);
+
+        stopListening();
+        const channel = { identity, controller: new AbortController(), cursor: null, connection: null, receivedReady: false, peers: new Set() };
+        realtime = channel;
+
+        const [saved, legacy] = await Promise.all([
+            idb.get(`event-cursor:${identity.uid}`),
+            idb.get(`cursor:${identity.uid}`),
+            loadNotifications(identity),
+        ]);
+        if (!isCurrentChannel(channel)) {
+            return;
+        }
+
+        const conversations = getConversations(identity).catch(() => []);
+        if (saved) {
+            channel.cursor = saved;
+        } else if (legacy) {
+            channel.cursor = { since: legacy, afterId: null };
+        } else {
+            const cursor = initialCursor(await conversations);
+            if (!isCurrentChannel(channel)) {
+                return;
+            }
+            channel.cursor = cursor;
+            await idb.set(`event-cursor:${identity.uid}`, cursor);
+        }
+        resumeListening();
     }
 
-    // Без сохранённого курсора начинаем с последнего события сервера, чтобы не засыпать
-    // пользователя уведомлениями о старой переписке.
-    async function initialCursor() {
+    // Сохраняем точность PostgreSQL: Date округляет время до миллисекунд.
+    function timeOrder(timestamp) {
+        const fraction = timestamp.match(/\.(\d+)/)?.[1] || "";
+        return new Date(timestamp).toISOString().slice(0, 19) + fraction.padEnd(9, "0");
+    }
+
+    // При первом запуске не показываем уведомления о переписке из текущего списка диалогов.
+    function initialCursor(conversations = []) {
+        let cursor = { since: new Date(0).toISOString(), afterId: 0 };
+        for (const { last_message: message } of conversations) {
+            const timestamp = timeOrder(message.updated_at);
+            const current = timeOrder(cursor.since);
+            if (timestamp > current || (timestamp === current && message.id > cursor.afterId)) {
+                cursor = { since: message.updated_at, afterId: message.id };
+            }
+        }
+        return cursor;
+    }
+
+    function isCurrentChannel(channel) {
+        return realtime === channel && session.identity === channel.identity && isUnlocked();
+    }
+
+    function isActiveConnection(connection) {
+        return isCurrentChannel(connection.channel) && connection.channel.connection === connection;
+    }
+
+    function resumeListening() {
+        const channel = realtime;
+        if (!channel?.cursor || !isCurrentChannel(channel) || channel.connection || document.hidden || window.navigator.onLine === false) {
+            return;
+        }
+        const connection = {
+            channel,
+            controller: new AbortController(),
+            source: null,
+            reconnectTimer: 0,
+            readyTimer: 0,
+            fallbackTimer: 0,
+            syncTimer: 0,
+            refreshTimer: 0,
+            retryDelay: SSE_RETRY_MIN_MS,
+            pending: false,
+            snapshotPending: false,
+            syncing: false,
+        };
+
+        channel.connection = connection;
+        const url = new URL("/api/v1/me/events", core.CONFIG.apiBaseUrl);
+        if (url.origin === window.location.origin && typeof window.EventSource === "function") {
+            connectStream(connection, url);
+        } else {
+            queueSync(connection, MESSAGE_COALESCE_MS, true);
+            scheduleFallback(connection);
+        }
+    }
+
+    function connectStream(connection, url) {
+        connection.reconnectTimer = 0;
+        if (!isActiveConnection(connection)) {
+            return;
+        }
+
+        let source;
         try {
-            const convs = await api("/api/v1/me/conversations");
-            return convs.map((c) => c.last_message.updated_at).sort().at(-1) || new Date(0).toISOString();
+            source = new window.EventSource(url.href);
         } catch {
-            return new Date(0).toISOString();
-        }
-    }
-
-    function schedulePoll(delay) {
-        window.clearTimeout(session.timer);
-        session.timer = 0;
-        // Во фоновой вкладке не опрашиваем: при возврате сразу проверим (см. visibilitychange).
-        if (document.hidden) {
+            retryStream(connection, url);
             return;
         }
-        session.timer = window.setTimeout(poll, delay);
-    }
 
-    function isChatVisible() {
-        return [...document.querySelectorAll(".thread")].some((thread) => thread.offsetParent !== null);
-    }
-
-    // Пользователь что-то делает или пришло событие — снова проверяем часто.
-    function speedUpPolling() {
-        if (!isUnlocked()) {
-            return;
-        }
-        const wasSlow = session.interval > POLL_ACTIVE_MS;
-        session.interval = POLL_ACTIVE_MS;
-        if (wasSlow) {
-            schedulePoll(0);
-        }
-    }
-
-    // Обновление счётчика и списка диалогов не чаще раза в REFRESH_DEBOUNCE_MS.
-    let refreshTimer = 0;
-    function scheduleRefresh() {
-        window.clearTimeout(refreshTimer);
-        refreshTimer = window.setTimeout(() => {
-            refreshUnread();
-            const dialogList = document.querySelector(".messages-page .dialog-list");
-            if (dialogList) {
-                loadDialogs(dialogList, core.currentRoute().id || 0);
+        connection.source = source;
+        let readyAt = null;
+        const isCurrent = () => isActiveConnection(connection) && connection.source === source;
+        const disconnect = () => {
+            if (!isCurrent()) {
+                return;
             }
-        }, REFRESH_DEBOUNCE_MS);
+            window.clearTimeout(connection.readyTimer);
+            source.close();
+            connection.source = null;
+            if (readyAt !== null && window.performance.now() - readyAt >= SSE_STABLE_MS) {
+                connection.retryDelay = SSE_RETRY_MIN_MS;
+            }
+            retryStream(connection, url);
+        };
+
+        connection.readyTimer = window.setTimeout(disconnect, SSE_READY_TIMEOUT_MS);
+        source.addEventListener("error", disconnect);
+        source.addEventListener("ready", () => {
+            if (isCurrent()) {
+                readyAt = window.performance.now();
+                window.clearTimeout(connection.readyTimer);
+                window.clearTimeout(connection.fallbackTimer);
+                window.clearTimeout(connection.syncTimer);
+                connection.fallbackTimer = 0;
+                connection.syncTimer = 0;
+                queueSync(connection, MESSAGE_COALESCE_MS, connection.channel.receivedReady);
+                connection.channel.receivedReady = true;
+            }
+        });
+        source.addEventListener("messages", () => {
+            if (isCurrent()) {
+                queueSync(connection, MESSAGE_COALESCE_MS, true);
+            }
+        });
     }
 
-    function stopPolling() {
-        window.clearTimeout(session.timer);
-        session.timer = 0;
-        session.cursor = "";
+    function retryStream(connection, url) {
+        if (connection.retryDelay === SSE_RETRY_MIN_MS) {
+            queueSync(connection);
+        }
+        scheduleFallback(connection);
+        connection.reconnectTimer = window.setTimeout(() => connectStream(connection, url), connection.retryDelay);
+        connection.retryDelay = Math.min(connection.retryDelay * 2, SSE_RETRY_MAX_MS);
     }
 
-    async function poll() {
-        if (!isUnlocked() || session.polling) {
+    function scheduleFallback(connection) {
+        if (connection.fallbackTimer) {
             return;
         }
-        session.polling = true;
+        connection.fallbackTimer = window.setTimeout(() => {
+            connection.fallbackTimer = 0;
+            queueSync(connection, MESSAGE_COALESCE_MS, true);
+            scheduleFallback(connection);
+        }, FALLBACK_MS);
+    }
+
+    function suspendListening() {
+        const connection = realtime?.connection;
+        if (!connection) {
+            return;
+        }
+        realtime.connection = null;
+        connection.controller.abort();
+        connection.source?.close();
+        for (const timer of [connection.reconnectTimer, connection.readyTimer, connection.fallbackTimer, connection.syncTimer, connection.refreshTimer]) {
+            window.clearTimeout(timer);
+        }
+    }
+
+    function stopListening() {
+        suspendListening();
+        realtime?.controller.abort();
+        realtime = null;
+    }
+
+    function queueSync(connection = realtime?.connection, delay = MESSAGE_COALESCE_MS, refreshSnapshot = false) {
+        if (!connection || !isActiveConnection(connection)) {
+            return;
+        }
+        connection.pending = true;
+        connection.snapshotPending ||= refreshSnapshot;
+        if (!connection.syncing && !connection.syncTimer) {
+            connection.syncTimer = window.setTimeout(() => {
+                connection.syncTimer = 0;
+                syncMessages(connection);
+            }, delay);
+        }
+    }
+
+    async function syncMessages(connection) {
+        const { channel, controller: { signal } } = connection;
+        connection.syncing = true;
+        connection.pending = false;
+        const refreshSnapshot = connection.snapshotPending;
+        connection.snapshotPending = false;
+        let delay = MESSAGE_COALESCE_MS;
+
         try {
-            const updates = await api(`/api/v1/me/messages/updates?since=${encodeURIComponent(session.cursor)}`);
-            for (const message of updates) {
-                await handleUpdate(message);
-                session.cursor = message.updated_at;
-            }
-            if (updates.length) {
-                idb.set(`cursor:${session.identity.uid}`, session.cursor);
-                scheduleRefresh();
-                session.interval = POLL_ACTIVE_MS;
-            } else {
-                const cap = isChatVisible() ? POLL_CHAT_MAX_MS : POLL_MAX_MS;
-                session.interval = Math.min(cap, Math.round(session.interval * POLL_BACKOFF));
+            let updates;
+            do {
+                const query = new URLSearchParams({ since: channel.cursor.since });
+                if (channel.cursor.afterId > 0) {
+                    query.set("after_id", String(channel.cursor.afterId));
+                }
+                updates = await api(`/api/v1/me/messages/updates?${query}`, { signal });
+                if (!isActiveConnection(connection)) {
+                    return;
+                }
+                for (const message of updates) {
+                    await handleUpdate(message, channel.identity, signal);
+                    if (!isActiveConnection(connection)) {
+                        return;
+                    }
+                    channel.cursor = { since: message.updated_at, afterId: message.id };
+                }
+                if (updates.length) {
+                    await idb.set(`event-cursor:${channel.identity.uid}`, channel.cursor);
+                    scheduleRefresh(connection);
+                }
+            } while (updates.length === UPDATES_PAGE_SIZE && isActiveConnection(connection));
+            if (refreshSnapshot) {
+                scheduleRefresh(connection);
             }
         } catch {
-            // Сеть пропала — пробуем реже, чтобы не гонять радиомодуль телефона впустую.
-            session.interval = POLL_MAX_MS;
+            if (isActiveConnection(connection)) {
+                connection.pending = true;
+                connection.snapshotPending ||= refreshSnapshot;
+                delay = FALLBACK_MS;
+            }
         } finally {
-            session.polling = false;
-            if (isUnlocked()) {
-                schedulePoll(session.interval);
+            connection.syncing = false;
+            if (connection.pending) {
+                queueSync(connection, delay);
             }
         }
     }
 
-    async function handleUpdate(message) {
-        const peer = peerOf(message);
-        const payload = await decrypt(message);
-        const delivered = [...threadListeners].some((listener) => listener(peer, message, payload));
+    function scheduleRefresh(connection) {
+        if (connection && isActiveConnection(connection) && !connection.refreshTimer) {
+            connection.refreshTimer = window.setTimeout(() => {
+                connection.refreshTimer = 0;
+                refreshConversations();
+            }, REFRESH_DEBOUNCE_MS);
+        }
+    }
 
-        const incoming = message.recipient_id === session.identity.uid;
+    async function handleUpdate(message, identity = session.identity, signal) {
+        if (message.sender_id !== identity.uid && message.recipient_id !== identity.uid) {
+            throw new Error("Обновление принадлежит другой сессии.");
+        }
+
+        const peer = peerOf(message, identity);
+        const payload = await decrypt(message, identity, signal);
+        const isCurrent = () => session.identity === identity && isUnlocked() && !signal?.aborted;
+        if (!isCurrent()) {
+            return;
+        }
+
+        let delivered = false;
+        for (const listener of threadListeners) {
+            delivered = listener(peer, message, payload) || delivered;
+        }
+
+        const incoming = message.recipient_id === identity.uid;
         const fresh = incoming && !message.deleted && !message.read_at && !message.edited_at;
-
         if (fresh && !delivered) {
-            const sender = await userBrief(message.sender_id);
+            const sender = await userBrief(message.sender_id, identity, signal);
+            if (!isCurrent()) {
+                return;
+            }
             await addNotification({
                 id: message.id,
                 peer,
@@ -410,18 +616,60 @@ function feature(core) {
                 avatar_url: sender.avatar_url,
                 text: previewText(payload).slice(0, 140),
                 at: message.created_at,
-            });
+            }, identity, signal);
         }
     }
 
-    async function refreshUnread() {
-        try {
-            const convs = await api("/api/v1/me/conversations");
-            convs.forEach((c) => rememberUser(c.peer));
-            paintBadges(convs.reduce((sum, c) => sum + c.unread, 0));
-        } catch {
-            // Счётчик обновится при следующем опросе.
+    function getConversations(identity) {
+        if (conversationsRequest?.identity === identity) {
+            return conversationsRequest.promise;
         }
+
+        const channel = realtime?.identity === identity ? realtime : null;
+        const signal = channel?.controller.signal;
+        const promise = (async () => {
+            const convs = await api("/api/v1/me/conversations", { signal });
+            if (session.identity !== identity || !isUnlocked()) {
+                return [];
+            }
+            const own = convs.filter(({ last_message: message }) => message.sender_id === identity.uid || message.recipient_id === identity.uid);
+            own.forEach((c) => rememberUser(c.peer));
+            paintBadges(own.reduce((sum, c) => sum + c.unread, 0));
+            if (channel) {
+                const peers = new Set(own.map((c) => Number(c.peer.id)));
+                for (const peer of channel.peers) {
+                    if (!peers.has(peer)) {
+                        document.querySelectorAll(`.thread[data-peer-id="${peer}"]`).forEach((thread) => {
+                            thread.replaceWith(node("div", { className: thread.className }, [
+                                node("p", { className: "muted", text: "Диалог больше недоступен." }),
+                            ]));
+                        });
+                    }
+                }
+                channel.peers = peers;
+            }
+            return own;
+        })();
+
+        const request = { identity, promise };
+        conversationsRequest = request;
+        const cleanup = () => {
+            if (conversationsRequest === request) {
+                conversationsRequest = null;
+            }
+        };
+        promise.then(cleanup, cleanup);
+        return promise;
+    }
+
+    function refreshConversations() {
+        if (!isUnlocked()) {
+            return Promise.resolve([]);
+        }
+        const dialogList = document.querySelector(".messages-page .dialog-list");
+        return dialogList
+            ? loadDialogs(dialogList, core.currentRoute().id || 0)
+            : getConversations(session.identity).catch(() => []);
     }
 
     function paintBadges(count) {
@@ -433,44 +681,63 @@ function feature(core) {
 
     // ---------- Уведомления (только в этом браузере, зашифрованы) ----------
 
-    async function vaultKey() {
-        if (!session.vault) {
-            const key = `vault:${session.identity.uid}`;
-            session.vault = (await idb.get(key)) || null;
-            if (!session.vault) {
-                session.vault = await E2E.generateVaultKey();
-                await idb.set(key, session.vault);
+    function vaultKey(identity) {
+        if (session.vault?.identity !== identity) {
+            const key = `vault:${identity.uid}`;
+            const value = (async () => {
+                const stored = await idb.get(key);
+                if (stored) {
+                    return stored;
+                }
+                const generated = await E2E.generateVaultKey();
+                await idb.set(key, generated);
+                return generated;
+            })();
+            session.vault = { identity, value };
+        }
+        return session.vault.value;
+    }
+
+    async function loadNotifications(identity) {
+        let notifications = [];
+        try {
+            const sealed = await idb.get(`notifications:${identity.uid}`);
+            if (sealed && session.identity === identity) {
+                notifications = await E2E.openJSON(await vaultKey(identity), sealed);
             }
-        }
-        return session.vault;
-    }
-
-    async function loadNotifications() {
-        try {
-            const sealed = await idb.get(`notifications:${session.identity.uid}`);
-            session.notifications = sealed ? await E2E.openJSON(await vaultKey(), sealed) : [];
         } catch {
-            session.notifications = [];
+            // Повреждённое или недоступное хранилище можно заполнить новыми уведомлениями.
         }
-        paintNotifyBadge();
+        if (session.identity === identity) {
+            session.notifications = notifications;
+            paintNotifyBadge();
+        }
     }
 
-    async function saveNotifications() {
+    async function saveNotifications(identity) {
         try {
-            const sealed = await E2E.sealJSON(await vaultKey(), session.notifications);
-            await idb.set(`notifications:${session.identity.uid}`, sealed);
+            const notifications = session.notifications;
+            const sealed = await E2E.sealJSON(await vaultKey(identity), notifications);
+            if (session.identity === identity && session.notifications === notifications) {
+                await idb.set(`notifications:${identity.uid}`, sealed);
+            }
         } catch {
             // Без IndexedDB уведомления живут только до перезагрузки.
         }
-        paintNotifyBadge();
+        if (session.identity === identity) {
+            paintNotifyBadge();
+        }
     }
 
-    async function addNotification(item) {
+    async function addNotification(item, identity, signal) {
         if (session.notifications.some((n) => n.id === item.id)) {
             return;
         }
         session.notifications = [item, ...session.notifications].slice(0, MAX_NOTIFICATIONS);
-        await saveNotifications();
+        await saveNotifications(identity);
+        if (session.identity !== identity || signal?.aborted) {
+            return;
+        }
         pushStack(item);
         if (panel.view === "list") {
             renderPanelList();
@@ -479,7 +746,7 @@ function feature(core) {
 
     async function removeNotifications(predicate) {
         session.notifications = session.notifications.filter((n) => !predicate(n));
-        await saveNotifications();
+        await saveNotifications(session.identity);
     }
 
     function paintNotifyBadge() {
@@ -619,7 +886,7 @@ function feature(core) {
     // ---------- Лента диалога ----------
 
     function createThread(peerId, { compact = false } = {}) {
-        const root = node("div", { className: `thread ${compact ? "compact" : ""}` });
+        const root = node("div", { className: `thread ${compact ? "compact" : ""}`, attrs: { "data-peer-id": peerId } });
 
         if (!core.isSignedIn()) {
             root.append(node("p", { className: "muted", text: "Войдите, чтобы переписываться." }));
@@ -630,10 +897,13 @@ function feature(core) {
             return root;
         }
 
+        const identity = session.identity;
+        const signal = realtime?.identity === identity ? realtime.controller.signal : undefined;
         const list = node("div", { className: "thread-messages", attrs: { "aria-live": "polite" } });
         const older = button("Показать раньше", "subtle compact thread-older", () => loadPage());
         const rendered = new Map();
         let oldestId = 0;
+        let readTimer = 0;
 
         const composer = createComposer(peerId, (message, payload) => upsert(message, payload, true));
         root.append(older, list, composer);
@@ -641,16 +911,18 @@ function feature(core) {
         async function loadPage() {
             older.disabled = true;
             try {
-                const page = await api(`/api/v1/me/conversations/${peerId}/messages${oldestId ? `?before=${oldestId}` : ""}`);
+                const page = await api(`/api/v1/me/conversations/${peerId}/messages${oldestId ? `?before=${oldestId}` : ""}`, { signal });
                 for (const message of page) {
-                    upsert(message, await decrypt(message), false, true);
+                    upsert(message, await decrypt(message, identity, signal), false, true);
                     oldestId = message.id;
                 }
                 older.hidden = page.length < 50;
                 if (!oldestId) {
                     list.append(node("p", { className: "muted thread-empty", text: "Сообщений пока нет. Напишите первым." }));
                 }
-                markRead();
+                if (page.some(isUnreadIncoming)) {
+                    markRead();
+                }
             } catch (error) {
                 list.append(node("p", { className: "error-state", text: friendlyError(error) }));
             } finally {
@@ -659,18 +931,24 @@ function feature(core) {
         }
 
         function upsert(message, payload, scroll, prepend = false) {
-            list.querySelector(".thread-empty")?.remove();
-            const bubble = messageBubble(message, payload, peerId);
+            if (session.identity !== identity) {
+                return;
+            }
             const existing = rendered.get(message.id);
+            if (existing && timeOrder(existing.updatedAt) >= timeOrder(message.updated_at)) {
+                return;
+            }
+            list.querySelector(".thread-empty")?.remove();
+            const bubble = messageBubble(message, payload, peerId, (updated, value) => upsert(updated, value, false));
 
             if (existing) {
-                existing.replaceWith(bubble);
+                existing.bubble.replaceWith(bubble);
             } else if (prepend) {
                 list.prepend(bubble);
             } else {
                 list.append(bubble);
             }
-            rendered.set(message.id, bubble);
+            rendered.set(message.id, { bubble, updatedAt: message.updated_at });
 
             if (scroll || !prepend) {
                 list.scrollTop = list.scrollHeight;
@@ -678,11 +956,20 @@ function feature(core) {
         }
 
         function markRead() {
-            if (!document.hidden && root.offsetParent !== null) {
-                api(`/api/v1/me/conversations/${peerId}/read`, { method: "POST" })
-                    .then(refreshUnread)
-                    .catch(() => {});
+            if (!readTimer && isVisible()) {
+                readTimer = window.setTimeout(() => {
+                    readTimer = 0;
+                    if (isVisible() && session.identity === identity) {
+                        api(`/api/v1/me/conversations/${peerId}/read`, { method: "POST", signal })
+                            .then(() => scheduleRefresh(realtime?.connection))
+                            .catch(() => {});
+                    }
+                }, MESSAGE_COALESCE_MS);
             }
+        }
+
+        function isUnreadIncoming(message) {
+            return message.recipient_id === identity.uid && !message.read_at && !message.deleted;
         }
 
         // Сообщение считается доставленным, только если лента сейчас видна:
@@ -694,14 +981,14 @@ function feature(core) {
                 threadListeners.delete(listener);
                 return false;
             }
-            if (peer !== peerId) {
+            if (peer !== peerId || (oldestId && message.id < oldestId && !rendered.has(message.id))) {
                 return false;
             }
             upsert(message, payload, true);
             if (!isVisible()) {
                 return false;
             }
-            if (message.recipient_id === session.identity.uid) {
+            if (isUnreadIncoming(message)) {
                 markRead();
             }
             return true;
@@ -714,9 +1001,11 @@ function feature(core) {
         return root;
     }
 
-    function messageBubble(message, payload, peerId) {
+    function messageBubble(message, payload, peerId, onEdited, existingBubble) {
         const own = message.sender_id === session.identity.uid;
-        const bubble = node("div", { className: `bubble ${own ? "own" : "theirs"} ${message.deleted ? "deleted" : ""}` });
+        const bubble = existingBubble || node("div", { className: `bubble ${own ? "own" : "theirs"}` });
+        bubble.classList.toggle("deleted", Boolean(message.deleted));
+        bubble.replaceChildren();
 
         if (payload.deleted || payload.broken) {
             bubble.append(node("p", { className: "muted", text: previewText(payload) }));
@@ -738,7 +1027,7 @@ function feature(core) {
 
         if (own && !message.deleted && !payload.broken) {
             bubble.append(node("div", { className: "bubble-actions" }, [
-                button("Изменить", "text-button", () => editBubble(bubble, message, payload, peerId)),
+                button("Изменить", "text-button", () => editBubble(bubble, message, payload, peerId, onEdited)),
                 button("Удалить", "text-button", () => deleteMessage(message.id)),
             ]));
         }
@@ -777,7 +1066,7 @@ function feature(core) {
         core.closeModal();
     }
 
-    function editBubble(bubble, message, payload, peerId) {
+    function editBubble(bubble, message, payload, peerId, onEdited) {
         const input = node("textarea", {
             value: payload.text || "",
             attrs: { maxlength: E2E.MAX_TEXT_LENGTH, rows: 3, "aria-label": "Новый текст сообщения" },
@@ -788,13 +1077,13 @@ function feature(core) {
                 const key = await dialogKey(peerId);
                 const sealed = await E2E.encryptMessage(key, { ...payload, text: input.value.trim() }, message.sender_id, message.recipient_id);
                 const updated = await api(`/api/v1/me/messages/${message.id}`, { method: "PATCH", body: sealed });
-                bubble.replaceWith(messageBubble(updated, await decrypt(updated), peerId));
+                onEdited(updated, await decrypt(updated));
             } catch (error) {
                 showToast(friendlyError(error), "error");
                 save.disabled = false;
             }
         });
-        const cancel = button("Отмена", "subtle compact", () => bubble.replaceWith(messageBubble(message, payload, peerId)));
+        const cancel = button("Отмена", "subtle compact", () => messageBubble(message, payload, peerId, onEdited, bubble));
 
         bubble.replaceChildren(input, node("div", { className: "form-actions" }, [save, cancel]));
         input.focus();
@@ -809,7 +1098,7 @@ function feature(core) {
             onConfirm: async () => {
                 try {
                     await api(`/api/v1/me/messages/${id}`, { method: "DELETE" });
-                    schedulePoll(0);
+                    queueSync();
                 } catch (error) {
                     showToast(friendlyError(error), "error");
                 }
@@ -930,12 +1219,13 @@ function feature(core) {
     }
 
     async function loadDialogs(target, activePeer) {
+        const identity = session.identity;
+        const signal = realtime?.identity === identity ? realtime.controller.signal : undefined;
         try {
-            const convs = await api("/api/v1/me/conversations");
+            const convs = await getConversations(identity);
             const rows = await Promise.all(convs.map(async (c) => {
-                rememberUser(c.peer);
-                const payload = await decrypt(c.last_message);
-                const own = c.last_message.sender_id === session.identity.uid;
+                const payload = await decrypt(c.last_message, identity, signal);
+                const own = c.last_message.sender_id === identity.uid;
                 return node("a", {
                     className: `dialog ${c.peer.id === activePeer ? "active" : ""}`,
                     href: `#/messages/${c.peer.id}`,
@@ -948,9 +1238,13 @@ function feature(core) {
                     c.unread ? node("span", { className: "nav-badge", text: String(c.unread) }) : null,
                 ]);
             }));
-            target.replaceChildren(...(rows.length ? rows : [node("p", { className: "muted", text: "Диалогов пока нет." })]));
+            if (session.identity === identity) {
+                target.replaceChildren(...(rows.length ? rows : [node("p", { className: "muted", text: "Диалогов пока нет." })]));
+            }
         } catch (error) {
-            target.replaceChildren(node("p", { className: "error-state", text: friendlyError(error) }));
+            if (session.identity === identity) {
+                target.replaceChildren(node("p", { className: "error-state", text: friendlyError(error) }));
+            }
         }
     }
 
@@ -1109,17 +1403,16 @@ function feature(core) {
 
     core.$("#notify-button")?.addEventListener("click", () => (panel.view ? closePanel() : openPanel("list")));
     document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && isUnlocked()) {
-            session.interval = POLL_ACTIVE_MS;
-            schedulePoll(0);
+        if (document.hidden) {
+            suspendListening();
+        } else {
+            resumeListening();
         }
     });
-
-    // Активность пользователя возвращает быстрый опрос (не чаще раза в 5 секунд — см. speedUpPolling).
-    for (const type of ["pointerdown", "keydown"]) {
-        document.addEventListener(type, speedUpPolling, { passive: true, capture: true });
-    }
-    window.addEventListener("online", () => speedUpPolling());
+    window.addEventListener("offline", suspendListening);
+    window.addEventListener("online", resumeListening);
+    window.addEventListener("pagehide", suspendListening);
+    window.addEventListener("pageshow", resumeListening);
 
     return {
         name: "messenger",
