@@ -153,7 +153,10 @@ function feature(core) {
     // При открытии ключа текущая страница сообщений может показывать форму гостя или пароль.
     function rerenderIfMessagesOpen() {
         const route = core.currentRoute();
-        if (route.kind === "messages" && isUnlocked() && document.querySelector(".messages-page .empty, .messages-page .unlock-form")) {
+        const view = document.querySelector(".messages-page .messenger");
+        const showsGuest = view?.querySelector(":scope > .empty");
+        const showsUnlock = view?.querySelector(":scope > .unlock-form");
+        if (route.kind === "messages" && (showsGuest || (showsUnlock && isUnlocked()))) {
             renderMessages(route.id || 0);
         }
     }
@@ -812,6 +815,7 @@ function feature(core) {
         panel.peer = peer;
         const root = core.$("#notify-panel");
         root.hidden = false;
+        core.$("#notify-button")?.setAttribute("aria-expanded", "true");
         if (view === "chat") {
             renderPanelChat(peer);
         } else {
@@ -825,6 +829,7 @@ function feature(core) {
             root.hidden = true;
             root.replaceChildren();
         }
+        core.$("#notify-button")?.setAttribute("aria-expanded", "false");
         panel.view = "";
     }
 
@@ -1154,7 +1159,7 @@ function feature(core) {
     }
 
     function unlockForm(onUnlock) {
-        const password = node("input", { type: "password", id: "unlock-password", placeholder: "Пароль от аккаунта", attrs: { autocomplete: "current-password" } });
+        const password = node("input", { type: "password", id: "unlock-password", placeholder: "Пароль от аккаунта", attrs: { autocomplete: "current-password", "aria-label": "Пароль от аккаунта" } });
         const form = node("form", {
             className: "unlock-form",
             on: {
@@ -1210,7 +1215,7 @@ function feature(core) {
             removeNotifications((n) => n.peer === peerId);
         } else {
             thread.append(node("div", { className: "thread-placeholder" }, [
-                core.createHyena("chat"),
+                core.createLogo("chat"),
                 node("p", { className: "muted", text: "Выберите диалог слева или найдите человека по имени." }),
             ]));
         }
@@ -1255,7 +1260,7 @@ function feature(core) {
             type: "search",
             id: "people-search",
             placeholder: "Найти человека по имени",
-            attrs: { maxlength: 50, autocomplete: "off" },
+            attrs: { maxlength: 50, autocomplete: "off", "aria-label": "Найти человека по имени" },
             on: {
                 input: (e) => {
                     window.clearTimeout(timer);
@@ -1342,7 +1347,7 @@ function feature(core) {
         }
 
         const selected = new Set();
-        const note = node("input", { id: "share-note", placeholder: "Комментарий (необязательно)", attrs: { maxlength: 300 } });
+        const note = node("input", { id: "share-note", placeholder: "Комментарий (необязательно)", attrs: { maxlength: 300, "aria-label": "Комментарий к фильму" } });
         const send = button("Отправить", "primary", () => sendShare());
 
         const rows = friends.map((f) => {

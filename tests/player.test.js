@@ -20,7 +20,7 @@ test("player section embeds kinodivbox iframe without any click", async () => {
     const iframe = await waitFor(() => section.querySelector("iframe"));
     assert.equal(iframe.getAttribute("src"), "https://kinodivbox.github.io/iframe?id=258687");
     assert.ok(iframe.hasAttribute("allowfullscreen"));
-    assert.equal(iframe.getAttribute("scrolling"), "no");
+    assert.equal(iframe.hasAttribute("scrolling"), false);
     assert.equal(iframe.getAttribute("title"), "Плеер: Интерстеллар");
     assert.ok(!section.querySelector(".player-shell").classList.contains("loading"));
     section.remove();

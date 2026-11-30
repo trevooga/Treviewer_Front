@@ -8,6 +8,7 @@ const API_ERROR = "Не удалось связаться с API. Проверь
 const MAX_QUERY_LENGTH = 120;
 const MAX_CHIP_LENGTH = 48;
 const MAX_COMMENT_LENGTH = 300;
+const CATALOG_PAGE_SIZES = [25, 50, 100];
 
 // Сессия живёт в HttpOnly-куке. Здесь кэшируется только имя для шапки, пока /me не ответит.
 const USER_CACHE_KEY = "treviewer.user";
@@ -42,12 +43,7 @@ function validateConfig(config) {
             450
         ),
 
-        pageSize: clampInt(
-            config.pageSize,
-            1,
-            50,
-            20
-        ),
+        pageSize: CATALOG_PAGE_SIZES.includes(Number(config.pageSize)) ? Number(config.pageSize) : 25,
 
         trustedPlayerOrigins:
             Array.isArray(config.trustedPlayerOrigins)
@@ -94,12 +90,21 @@ const $ = (selector, root = document) =>
 const main = $("#main-content");
 const modalRoot = $("#modal-root");
 const toastRegion = $("#toast-region");
+let modalTrigger = null;
+let modalBackground = [];
+let catalogPreview = null;
+let closingCatalogPanel = null;
 
 const state = {
     user: cachedUser(),
 
     theme:
         localStorage.getItem("treviewer.theme") || "dark",
+
+    catalogView:
+        localStorage.getItem("treviewer.catalogView") === "list"
+            ? "list"
+            : "grid",
 
     filters: {
         query: "",
@@ -433,10 +438,7 @@ function setMain(content) {
      */
     main.replaceChildren(view);
 
-    window.scrollTo({
-        top: 0,
-        behavior: "smooth",
-    });
+    window.scrollTo(0, 0);
 
     return view;
 }
@@ -750,26 +752,41 @@ function renderHeader() {
 
     authButton.onclick = () =>
         state.user
-            ? (location.hash = "#/profile")
+            ? openPublicProfile(state.user.id)
             : openAuthModal("login");
 
-    const route =
-        currentRoute().kind;
+    const settings = $("#settings-button");
+    if (settings) {
+        settings.hidden = !state.user;
+        if (currentRoute().kind === "profile") {
+            settings.setAttribute("aria-current", "page");
+        } else {
+            settings.removeAttribute("aria-current");
+        }
+    }
+
+    const { kind: route, id } = currentRoute();
+    const mobileProfile = $("#mobile-profile");
+    if (mobileProfile) {
+        mobileProfile.setAttribute("href", state.user ? `#/user/${state.user.id}` : "#/profile");
+    }
 
     document
         .querySelectorAll("[data-nav]")
-        .forEach((link) =>
-            link.classList.toggle(
-                "active",
-                link.dataset.nav ===
-                    route ||
-                    (
-                        route === "profile" &&
-                        link.dataset.nav ===
-                            "favorites"
-                    )
-            )
-        );
+        .forEach((link) => {
+            const userLink = link.dataset.nav === "user";
+            const active = userLink
+                ? Boolean(state.user && route === "user" && id === state.user.id)
+                : link.dataset.nav === route ||
+                    (route === "profile" && link.dataset.nav === "favorites") ||
+                    (route === "movie" && link.dataset.nav === "catalog");
+            link.classList.toggle("active", active);
+            if (active) {
+                link.setAttribute("aria-current", link.dataset.nav === route ? "page" : "location");
+            } else {
+                link.removeAttribute("aria-current");
+            }
+        });
 }
 
 function applyTheme(theme) {
@@ -790,24 +807,24 @@ function applyTheme(theme) {
         $("#theme-toggle");
 
     if (toggle) {
-        toggle.setAttribute(
-            "aria-label",
-            state.theme === "dark"
-                ? "Включить светлую тему"
-                : "Включить тёмную тему"
-        );
+        const label = state.theme === "dark"
+            ? "Включить светлую тему"
+            : "Включить тёмную тему";
+        toggle.setAttribute("aria-label", label);
+        toggle.title = label;
     }
 }
 
 // Маршруты с id: #/movie/258687, #/user/4, #/messages/4.
 const ID_ROUTES = [
-    [/^#\/movie\/(\d+)$/, "movie"],
+    [/^#\/movie\/(\d+)(\/watch)?$/, "movie"],
     [/^#\/user\/(\d+)$/, "user"],
     [/^#\/messages\/(\d+)$/, "messages"],
 ];
 
 const STATIC_ROUTES = {
     "#/favorites": "favorites",
+    "#/friends": "friends",
     "#/profile": "profile",
     "#/messages": "messages",
 };
@@ -822,7 +839,7 @@ function currentRoute() {
         const match = pattern.exec(hash);
 
         if (match && isPositiveID(match[1])) {
-            return { kind, id: Number(match[1]) };
+            return { kind, id: Number(match[1]), ...(match[2] ? { watch: true } : {}) };
         }
     }
 
@@ -832,6 +849,7 @@ function currentRoute() {
 const ROUTE_TITLES = {
     movie: "Фильм — treviewer",
     favorites: "Моё кино — treviewer",
+    friends: "Друзья — treviewer",
     profile: "Профиль — treviewer",
     user: "Профиль — treviewer",
     messages: "Сообщения — treviewer",
@@ -851,6 +869,7 @@ async function navigate() {
      * каталоговый запрос и debounce.
      */
     if (route.kind !== "catalog") {
+        closeCatalogPreview();
         if (state.searchAbort) {
             state.searchAbort.abort();
             state.searchAbort = null;
@@ -866,8 +885,8 @@ async function navigate() {
         return renderMovie(route.id);
     }
 
-    if (route.kind === "favorites") {
-        state.accountTab = "favorites";
+    if (route.kind === "favorites" || route.kind === "friends") {
+        state.accountTab = route.kind;
         return renderAccount();
     }
 
@@ -901,25 +920,6 @@ async function navigate() {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-// Силуэт гиены — маскот treviewer. Хвост и глаз отдельными элементами, чтобы их анимировать.
-const HYENA_BODY =
-    "M16 64 Q11 63 11 57 Q11 50 18 48 L30 43 Q36 39 42 38 Q38 26 44 22 Q52 " +
-    "20 52 30 L56 30 Q56 22 62 22 Q68 24 64 34 L68 30 L71 23 L74 28 L78 19 " +
-    "L81 25 L85 17 L88 23 L92 16 L95 21 L99 20 Q122 24 146 44 Q156 52 160 5" +
-    "8 Q164 68 158 80 L162 108 Q164 112 158 112 L154 112 L150 88 L146 86 L1" +
-    "46 108 Q148 112 142 112 L138 112 L136 88 Q120 82 104 80 L100 84 L100 1" +
-    "08 Q102 112 96 112 L92 112 L88 84 L84 84 L84 108 Q86 112 80 112 L76 11" +
-    "2 L74 80 Q66 72 62 64 Q52 67 40 68 L24 68 Q18 68 16 64 Z";
-
-const HYENA_TAIL =
-    "M158 56 Q170 58 172 70 Q173 78 166 80 Q166 70 156 62 Z";
-
-// Пятна на спине и боках: [cx, cy, r].
-const HYENA_SPOTS = [
-    [86, 44, 2.6], [100, 34, 3], [112, 46, 3.2], [126, 40, 2.4],
-    [100, 60, 2.8], [120, 62, 2.4], [136, 54, 2.6], [148, 66, 2.2],
-];
-
 function svgNode(tag, attrs = {}) {
     const element =
         document.createElementNS(SVG_NS, tag);
@@ -932,62 +932,41 @@ function svgNode(tag, attrs = {}) {
     return element;
 }
 
-function createHyena(variant = "hero") {
-    const svg =
-        svgNode("svg", {
-            class: `hyena hyena-${variant}`,
-            viewBox: "0 0 200 120",
-            "aria-hidden": "true",
-            focusable: "false",
-        });
-
-    svg.append(
-        svgNode("path", {
-            class: "hyena-tail",
-            d: HYENA_TAIL,
-        }),
-        svgNode("path", {
-            class: "hyena-body",
-            d: HYENA_BODY,
-        }),
-        ...HYENA_SPOTS.map(([cx, cy, r]) =>
-            svgNode("circle", { class: "hyena-spot", cx, cy, r })
-        ),
-        svgNode("circle", {
-            class: "hyena-eye",
-            cx: 38,
-            cy: 47,
-            r: 1.9,
-        })
-    );
-
-    return svg;
+function lineIcon(path) {
+    const icon = svgNode("svg", {
+        class: "line-icon",
+        viewBox: "0 0 24 24",
+        "aria-hidden": "true",
+        focusable: "false",
+    });
+    icon.append(svgNode("path", { d: path }));
+    return icon;
 }
 
-function createHero() {
-    const hero =
-        node("section", {
-            className: "hero",
-        });
+function createLogo(variant) {
+    return node("span", { className: `tv-logo tv-logo-${variant}`, attrs: { "aria-hidden": "true" } });
+}
 
-    hero.append(
-        createHyena()
-    );
+function reducedMotion() {
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
 
-    const copy =
-        node("div", {
-            className: "hero-copy-block",
-        });
+function focusCatalogHeading() {
+    const heading = $("#catalog-title");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({
+        behavior: reducedMotion()
+            ? "instant"
+            : "smooth",
+        block: "start",
+    });
+}
 
-    copy.append(
-        node("h1", {
-            text: "Что посмотрим?",
-        })
-    );
-
+function createCatalogSearch(filterTrigger) {
     const searchPanel =
         node("form", {
             className: "search-panel",
+            attrs: { role: "search" },
 
             on: {
                 submit: (event) => {
@@ -1000,6 +979,8 @@ function createHero() {
                     );
 
                     searchMovies();
+
+                    focusCatalogHeading();
                 },
             },
         });
@@ -1014,7 +995,7 @@ function createHero() {
                 state.filters.query,
 
             placeholder:
-                "Название фильма или сериала",
+                "Фильм или сериал",
 
             attrs: {
                 autocomplete: "off",
@@ -1073,45 +1054,17 @@ function createHero() {
                     "search-wrap",
             },
             [
-                node("span", {
-                    text: "⌕",
-                    attrs: {
-                        "aria-hidden":
-                            "true",
-                    },
-                }),
-
+                lineIcon("M15 15l4 4M16 11a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z"),
                 input,
+                button(lineIcon("M5 12h14m-5-5 5 5-5 5"), "search-submit", null, {
+                    attrs: { type: "submit", "aria-label": "Найти", title: "Найти" },
+                }),
             ]
-        ),
-
-        button(
-            "Фильтры",
-            "subtle filter-mobile-trigger",
-            () =>
-                $("#filter-panel")
-                    ?.classList.toggle(
-                        "open"
-                    )
-        ),
-
-        button(
-            "Найти",
-            "primary",
-            null,
-            {
-                attrs: {
-                    type: "submit",
-                },
-            }
         )
     );
 
-    copy.append(searchPanel);
-
-    hero.append(copy);
-
-    return hero;
+    searchPanel.append(filterTrigger);
+    return searchPanel;
 }
 
 function createFilters() {
@@ -1128,23 +1081,17 @@ function createFilters() {
             },
         });
 
-    panel.append(
-        node("h2", {
-            text: "Фильтры",
-        })
-    );
-
     const addGroup =
         (label, content) =>
             panel.append(
                 node(
-                    "div",
+                    "fieldset",
                     {
                         className:
                             "filter-group",
                     },
                     [
-                        node("label", {
+                        node("legend", {
                             text: label,
                         }),
 
@@ -1198,6 +1145,7 @@ function createFilters() {
 
     const type =
         node("select", {
+            attrs: { "aria-label": "Тип" },
             value:
                 state.filters.type,
 
@@ -1246,6 +1194,7 @@ function createFilters() {
 
     const sort =
         node("select", {
+            attrs: { "aria-label": "Сортировка" },
             value:
                 state.filters.sort,
 
@@ -1343,7 +1292,7 @@ function createFilters() {
                     "subtle compact",
                     () => {
                         resetFilters();
-                        renderCatalog();
+                        renderCatalog(true);
                     }
                 ),
             ]
@@ -1571,7 +1520,7 @@ function resetFilters() {
     state.filters = {
         query: "",
         page: 1,
-        limit: CONFIG.pageSize,
+        limit: state.filters.limit,
 
         yearFrom: "",
         yearTo: "",
@@ -1602,7 +1551,8 @@ function resetFilters() {
  * searchMovies() вызывается раньше,
  * чем #movie-grid реально появился.
  */
-async function renderCatalog() {
+async function renderCatalog(filtersOpen = false) {
+    closeCatalogPreview();
     /*
      * Если от предыдущего каталога остался debounce,
      * он больше не должен запускать старый поиск.
@@ -1620,46 +1570,51 @@ async function renderCatalog() {
 
     const page = node("div");
 
-    page.append(
-        createHero()
+    const results = node("section", {
+        attrs: { "aria-labelledby": "catalog-title" },
+    });
+
+    const filters = createFilters();
+    const disclosure = node("div", {
+        className: `filter-disclosure${filtersOpen ? " open" : ""}`,
+    }, node("div", { className: "filter-disclosure-body" }, filters));
+    filters.inert = !filtersOpen;
+    const filterTrigger = button(
+        [lineIcon("M5 8h14M5 16h14M9 5v6m6 2v6"), node("span", { className: "filter-trigger-label", text: "Фильтры" }),
+            lineIcon("m7 10 5 5 5-5")],
+        "subtle filter-trigger",
+        () => {
+            const open = disclosure.classList.toggle("open");
+            filters.inert = !open;
+            filterTrigger.setAttribute("aria-expanded", String(open));
+        },
+        { attrs: { "aria-label": "Фильтры", "aria-controls": filters.id, "aria-expanded": String(filtersOpen) } }
     );
 
-    const layout = node("div", {
-        className: "catalog-layout",
-    });
-
-    const results = node("section", {
-        attrs: {
-            "aria-live": "polite",
-        },
-    });
+    const grid = node("div", {
+        className: `movie-grid catalog-movies view-${state.catalogView}`,
+        id: "movie-grid",
+    }, createSkeletons(10));
 
     results.append(
         node(
             "div",
             {
-                className: "results-head",
+                className: "results-head catalog-results-head",
             },
             [
-                node("h2", {
-                    text: "Каталог",
-                }),
-
                 node("span", {
                     id: "result-count",
                     text: "Загрузка…",
+                    attrs: { role: "status" },
                 }),
+                node("div", { className: "catalog-controls" }, [
+                    createCatalogPageSize(), createCatalogViewToggle(grid),
+                ]),
             ]
         ),
 
-        node(
-            "div",
-            {
-                className: "movie-grid",
-                id: "movie-grid",
-            },
-            createSkeletons(10)
-        ),
+        grid,
 
         node("div", {
             className: "pagination",
@@ -1667,12 +1622,13 @@ async function renderCatalog() {
         })
     );
 
-    layout.append(
-        createFilters(),
+    page.append(
+        createCatalogSearch(filterTrigger),
+        disclosure,
+        node("div", { className: "catalog-heading" },
+            node("h1", { id: "catalog-title", text: "Каталог", attrs: { tabindex: "-1" } })),
         results
     );
-
-    page.append(layout);
 
     /*
      * Сначала гарантированно вставляем каталог в DOM.
@@ -1690,6 +1646,92 @@ async function renderCatalog() {
      * запрос каталога запускается БЕЗ проверок маршрута.
      */
     await searchMovies();
+}
+
+function createCatalogPageSize() {
+    const currentIndex = () => CATALOG_PAGE_SIZES.indexOf(state.filters.limit);
+    const select = node("select", {
+        attrs: { "aria-label": "Фильмов на странице" },
+        on: { change: (event) => changeSize(Number(event.target.value)) },
+    }, CATALOG_PAGE_SIZES.map((size) => node("option", { value: size, text: size })));
+    const previous = button(lineIcon("m14 6-6 6 6 6"), "page-step", () => step(-1),
+        { attrs: { "aria-label": "Меньше фильмов на странице" } });
+    const next = button(lineIcon("m10 6 6 6-6 6"), "page-step", () => step(1),
+        { attrs: { "aria-label": "Больше фильмов на странице" } });
+    const status = node("span", { className: "visually-hidden", attrs: { role: "status" } });
+    const stepper = node("div", {
+        className: "page-size-stepper",
+        attrs: { role: "group", "aria-label": "Фильмов на странице" },
+    }, [
+        previous,
+        node("div", { className: "page-size-window", attrs: { "aria-hidden": "true" } },
+            node("div", { className: "page-size-track" },
+                CATALOG_PAGE_SIZES.map((size) => node("span", { text: size })))),
+        next, status,
+    ]);
+
+    function updateControls() {
+        const index = currentIndex();
+        select.value = String(state.filters.limit);
+        stepper.dataset.size = select.value;
+        previous.disabled = index === 0;
+        next.disabled = index === CATALOG_PAGE_SIZES.length - 1;
+        status.textContent = `${state.filters.limit} фильмов на странице`;
+    }
+
+    function changeSize(size) {
+        if (!CATALOG_PAGE_SIZES.includes(size) || size === state.filters.limit) {
+            return;
+        }
+        state.filters.limit = size;
+        state.filters.page = 1;
+        updateControls();
+        searchMovies();
+    }
+
+    function step(direction) {
+        changeSize(CATALOG_PAGE_SIZES[currentIndex() + direction]);
+    }
+
+    updateControls();
+    return node("div", { className: "page-size" }, [
+        stepper,
+        node("div", { className: "page-size-native" }, [select, lineIcon("m7 10 5 5 5-5")]),
+    ]);
+}
+
+function createCatalogViewToggle(grid) {
+    const group = node("div", {
+        className: "view-toggle",
+        attrs: { role: "group", "aria-label": "Вид каталога" },
+    });
+
+    const views = [
+        ["grid", "Сетка", "M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"],
+        ["list", "Список", "M9 6h10M9 12h10M9 18h10M5 6h.01M5 12h.01M5 18h.01"],
+    ];
+
+    for (const [view, label, icon] of views) {
+        const control = button(lineIcon(icon), "view-button", () => {
+            grid.classList.replace(`view-${state.catalogView}`, `view-${view}`);
+            state.catalogView = view;
+            positionCatalogPreview();
+            localStorage.setItem("treviewer.catalogView", view);
+            for (const option of group.children) {
+                option.setAttribute("aria-pressed", String(option === control));
+            }
+        }, {
+            title: label,
+            attrs: {
+                "aria-label": label,
+                "aria-pressed": String(state.catalogView === view),
+                "aria-controls": grid.id,
+            },
+        });
+        group.append(control);
+    }
+
+    return group;
 }
 
 function createSkeletons(count) {
@@ -1811,6 +1853,8 @@ function renderSearchError(grid, error) {
 
 function startSearchRequest(grid) {
     state.searchAbort?.abort();
+    closeCatalogPreview();
+    clear($("#pagination"));
 
     const controller = new AbortController();
     state.searchAbort = controller;
@@ -1836,13 +1880,8 @@ async function searchMovies(force = false) {
     }
 
     const controller = startSearchRequest(grid);
-    const url = `/api/v1/movies/search?${buildSearchParams(state.filters)}`;
-
     try {
-        const result = await api(url, {
-            signal: controller.signal,
-            auth: false,
-        });
+        const result = await fetchCatalogPage(state.filters, controller.signal);
 
         if (!controller.signal.aborted && isCatalogActive(force)) {
             renderSearchResults(result);
@@ -1852,6 +1891,146 @@ async function searchMovies(force = false) {
             renderSearchError(grid, error);
         }
     }
+}
+
+// The API accepts up to 50 films per request. A 100-film page spans two API pages.
+async function fetchCatalogPage(filters, signal) {
+    const { page, limit } = filters;
+    const params = buildSearchParams(filters);
+    const fetchPage = () => api(`/api/v1/movies/search?${params}`, { signal, auth: false });
+    if (limit <= 50) {
+        return fetchPage();
+    }
+
+    const firstPage = page * 2 - 1;
+    params.set("limit", "50");
+    params.set("page", String(firstPage));
+    const first = await fetchPage();
+    let docs = first.docs || [];
+
+    if (firstPage < Number(first.total_pages)) {
+        params.set("page", String(firstPage + 1));
+        const second = await fetchPage();
+        docs = docs.concat(second.docs || []);
+    }
+
+    return { ...first, docs, page, total_pages: Math.ceil(Number(first.total_pages) / 2) };
+}
+
+function closeCatalogPreview(restoreFocus = false) {
+    closingCatalogPanel?.remove();
+    closingCatalogPanel = null;
+    if (!catalogPreview) {
+        return;
+    }
+    const { card, panel, controller } = catalogPreview;
+    catalogPreview = null;
+    controller.abort();
+    card.setAttribute("aria-expanded", "false");
+    card.removeAttribute("aria-controls");
+    if (restoreFocus && card.isConnected) {
+        card.focus({ preventScroll: true });
+    }
+
+    if (!restoreFocus || reducedMotion()) {
+        panel.remove();
+        return;
+    }
+
+    panel.inert = true;
+    panel.classList.add("closing");
+    const animations = panel.getAnimations?.() || [];
+    if (!animations.length) {
+        panel.remove();
+        return;
+    }
+    closingCatalogPanel = panel;
+    Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+        panel.remove();
+        if (closingCatalogPanel === panel) {
+            closingCatalogPanel = null;
+        }
+    });
+}
+
+function positionCatalogPreview() {
+    if (!catalogPreview) {
+        return;
+    }
+    const { card, panel } = catalogPreview;
+    const grid = card.parentElement;
+    const cards = [...grid.children].filter((child) => child !== panel);
+    const columns = window.getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
+    const rowEnd = (Math.floor(cards.indexOf(card) / columns) + 1) * columns;
+    const next = cards[rowEnd] || null;
+    if (panel.parentElement !== grid || panel.nextElementSibling !== next) {
+        grid.insertBefore(panel, next);
+    }
+}
+
+async function openCatalogPreview(card, movie) {
+    const alreadyOpen = catalogPreview?.card === card;
+    closeCatalogPreview(alreadyOpen);
+    if (alreadyOpen) {
+        return;
+    }
+
+    const id = Number(movie.id);
+    const title = node("h2", {
+        id: "film-preview-title",
+        text: cleanText(movie.name || "Фильм", 150),
+        attrs: { tabindex: "-1" },
+    });
+    const details = node("div", { className: "film-preview-details" });
+    const panel = node("section", {
+        id: "film-preview",
+        className: "film-preview",
+        attrs: { "aria-labelledby": title.id },
+    }, node("div", { className: "film-preview-inner" }, [
+        posterElement(movie, "film-preview-poster"),
+        node("div", { className: "film-preview-copy" }, [
+            title, details,
+            node("div", { className: "film-preview-actions" }, [
+                node("a", { className: "button primary", href: `#/movie/${id}/watch`, text: "Смотреть" }),
+                node("a", { className: "button subtle", href: `#/movie/${id}`, text: "Подробнее" }),
+            ]),
+        ]),
+        button("×", "film-preview-close", () => closeCatalogPreview(true),
+            { attrs: { "aria-label": "Закрыть краткую карточку" } }),
+    ]));
+    const controller = new AbortController();
+    catalogPreview = { card, panel, controller };
+    card.setAttribute("aria-expanded", "true");
+    card.setAttribute("aria-controls", panel.id);
+    positionCatalogPreview();
+    paintCatalogPreview(details, movie);
+    title.focus({ preventScroll: true });
+    const navigationHeight = $(".mobile-nav")?.offsetHeight || 0;
+    const openingBottom = panel.getBoundingClientRect().top + panel.firstElementChild.scrollHeight;
+    if (openingBottom > window.innerHeight - navigationHeight) {
+        panel.scrollIntoView({ block: "start", behavior: reducedMotion() ? "instant" : "smooth" });
+    }
+
+    try {
+        const full = await api(`/api/v1/movies/${id}`, { auth: false, signal: controller.signal });
+        if (!controller.signal.aborted) {
+            paintCatalogPreview(details, { ...movie, ...full });
+        }
+    } catch {
+        // Keep the catalogue metadata and links if the detailed record is unavailable.
+    }
+}
+
+function paintCatalogPreview(target, movie) {
+    const scores = [["КП", movie.rating?.kp], ["IMDb", movie.rating?.imdb]]
+        .filter(([, value]) => Number(value) > 0)
+        .map(([label, value]) => node("span", { className: "preview-score", text: `${label} ${Number(value).toFixed(1)}` }));
+    const description = cleanText(movie.short_description || movie.description, 700);
+    target.replaceChildren(
+        node("p", { className: "metadata", text: [movie.year, readableType(movie.type)].filter(Boolean).join(" · ") }),
+        node("div", { className: "preview-scores" }, scores),
+        node("p", { className: "description", text: description || "Описание пока недоступно." })
+    );
 }
 
 function renderSearchResults(
@@ -1884,14 +2063,20 @@ function renderSearchResults(
             })
         );
     } else {
-        docs.forEach(
-            (movie) =>
-                grid.append(
-                    createMovieCard(
-                        movie
-                    )
-                )
-        );
+        for (const movie of docs) {
+            const card = createMovieCard(movie);
+            if (isPositiveID(movie?.id)) {
+                card.setAttribute("aria-expanded", "false");
+                card.addEventListener("click", (event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                        return;
+                    }
+                    event.preventDefault();
+                    openCatalogPreview(card, movie);
+                });
+            }
+            grid.append(card);
+        }
     }
 
     const total =
@@ -1944,6 +2129,7 @@ function renderPagination(
                         page - 1;
 
                     searchMovies();
+                    focusCatalogHeading();
                 }
             },
             {
@@ -1966,6 +2152,7 @@ function renderPagination(
                         page + 1;
 
                     searchMovies();
+                    focusCatalogHeading();
                 }
             },
             {
@@ -1978,7 +2165,8 @@ function renderPagination(
 
 function posterElement(
     movie,
-    className = ""
+    className = "",
+    decorative = false
 ) {
     const url =
         validHttpUrl(
@@ -1986,18 +2174,14 @@ function posterElement(
                 movie?.poster?.url
         );
 
-    if (!url) {
-        return node("div", {
-            className:
-                `poster-fallback ${className}`,
+    const fallback = () => node("span", {
+        className: `poster-fallback ${className}`,
+        text: cleanText(movie?.name || "Фильм", 80),
+        attrs: decorative ? { "aria-hidden": "true" } : {},
+    });
 
-            text:
-                cleanText(
-                    movie?.name ||
-                        "Фильм",
-                    80
-                ),
-        });
+    if (!url) {
+        return fallback();
     }
 
     const image =
@@ -2007,7 +2191,7 @@ function posterElement(
             attrs: {
                 src: url.href,
 
-                alt:
+                alt: decorative ? "" :
                     cleanText(
                         movie?.name ||
                             "Постер фильма",
@@ -2023,20 +2207,7 @@ function posterElement(
 
     image.addEventListener(
         "error",
-        () =>
-            image.replaceWith(
-                node("div", {
-                    className:
-                        `poster-fallback ${className}`,
-
-                    text:
-                        cleanText(
-                            movie?.name ||
-                                "Фильм",
-                            80
-                        ),
-                })
-            )
+        () => image.replaceWith(fallback())
     );
 
     return image;
@@ -2060,14 +2231,6 @@ function createMovieCard(
                     ? `#/movie/${id}`
                     : "#/",
 
-            attrs: {
-                "aria-label":
-                    `Открыть: ${cleanText(
-                        movie?.name ||
-                            "фильм",
-                        100
-                    )}`,
-            },
         });
 
     const poster =
@@ -2078,9 +2241,7 @@ function createMovieCard(
                     "poster-wrap",
             },
             [
-                posterElement(
-                    movie
-                ),
+                posterElement(movie, "", true),
             ]
         );
 
@@ -2094,13 +2255,10 @@ function createMovieCard(
         rating > 0
     ) {
         poster.append(
-            node("span", {
-                className:
-                    "rating-pill",
-
-                text:
-                    `★ ${rating.toFixed(1)}`,
-            })
+            node("span", { className: "rating-pill" }, [
+                node("span", { className: "visually-hidden", text: "Рейтинг Кинопоиска " }),
+                rating.toFixed(1),
+            ])
         );
     }
 
@@ -2135,7 +2293,6 @@ function createMovieCard(
                             120
                         ),
                 }),
-
                 node("span", {
                     className:
                         "card-meta",
@@ -2144,6 +2301,8 @@ function createMovieCard(
                         meta ||
                         "Информация уточняется",
                 }),
+                node("span", { className: "card-arrow", attrs: { "aria-hidden": "true" } },
+                    lineIcon("M6 18 18 6M8 6h10v10")),
             ]
         )
     );
@@ -2304,6 +2463,12 @@ async function renderMovie(id) {
             )
         );
 
+        if (currentRoute().watch) {
+            const playerHeading = $(".player-section h2", page);
+            playerHeading.tabIndex = -1;
+            playerHeading.focus({ preventScroll: true });
+            playerHeading.scrollIntoView({ block: "start" });
+        }
         if (isSignedIn()) {
             refreshSocialState();
         }
@@ -3811,8 +3976,6 @@ function createPlayerFrame(url, title) {
             title: `Плеер: ${title}`,
             allow: "autoplay; fullscreen; picture-in-picture",
             allowfullscreen: "",
-            // Страница kinodivbox чуть шире фрейма и рисует свою горизонтальную полосу прокрутки.
-            scrolling: "no",
             loading: "lazy",
             sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
             referrerpolicy: "no-referrer",
@@ -3887,6 +4050,7 @@ function createModalHeader(
         },
         [
             node("h2", {
+                id: "modal-title",
                 text: title,
             }),
 
@@ -3916,6 +4080,14 @@ function openModal(
     content,
     wide = false
 ) {
+    if (!modalRoot.firstElementChild) {
+        modalTrigger = document.activeElement;
+        modalBackground = [...document.body.children].filter((element) =>
+            element !== modalRoot && element !== toastRegion && !element.inert
+        );
+        modalBackground.forEach((element) => { element.inert = true; });
+    }
+
     clear(modalRoot);
 
     const dialog =
@@ -3935,6 +4107,8 @@ function openModal(
 
                     "aria-modal":
                         "true",
+                    "aria-labelledby": "modal-title",
+                    tabindex: "-1",
                 },
             },
             content
@@ -3954,22 +4128,26 @@ function openModal(
             }
         };
 
-    window.setTimeout(
-        () =>
-            dialog
-                .querySelector(
-                    "input, textarea, button"
-                )
-                ?.focus(),
-        0
-    );
+    const initialFocus = dialog.querySelector("input:not([type='checkbox']), textarea")
+        || dialog.querySelector(".close-button")
+        || dialog;
+    initialFocus.focus({ preventScroll: true });
 }
 
 function closeModal() {
-    clear(modalRoot);
+    if (!modalRoot.firstElementChild) {
+        return;
+    }
 
+    clear(modalRoot);
     modalRoot.onclick =
         null;
+    modalBackground.forEach((element) => { element.inert = false; });
+    modalBackground = [];
+    if (modalTrigger?.isConnected) {
+        modalTrigger.focus({ preventScroll: true });
+    }
+    modalTrigger = null;
 }
 
 function openConfirmModal({
@@ -4077,6 +4255,7 @@ function openAuthModal(
     ) => {
         const input =
             node("input", {
+                id: `auth-${key}`,
                 type,
                 placeholder,
 
@@ -4100,6 +4279,7 @@ function openAuthModal(
                 },
                 [
                     node("label", {
+                        attrs: { for: input.id },
                         text:
                             label,
                     }),
@@ -4128,12 +4308,12 @@ function openAuthModal(
         "username",
         "Логин",
         "text",
-        "латиница, цифры и *",
+        "Латиница, цифры и _",
         {
             minlength: 3,
             maxlength: 32,
             pattern:
-                "[a-zA-Z0-9*]+",
+                "[a-zA-Z0-9_]+",
             autocomplete:
                 "username",
             spellcheck:
@@ -4295,15 +4475,8 @@ function openAuthModal(
 
                 refreshSocialState();
 
-                if (
-                    currentRoute()
-                        .kind ===
-                    "movie"
-                ) {
-                    renderMovie(
-                        currentRoute()
-                            .id
-                    );
+                if (["movie", "profile", "favorites", "friends", "user"].includes(currentRoute().kind)) {
+                    navigate();
                 }
             } catch (error) {
                 showToast(
@@ -4425,6 +4598,7 @@ async function renderAccount() {
             className:
                 "account",
         });
+    const userId = state.user.id;
 
     page.append(
         node(
@@ -4539,16 +4713,11 @@ async function renderAccount() {
                 "/api/v1/me"
             );
 
-        state.user = {
-            ...state.user,
+        if (!page.isConnected || state.user?.id !== userId) {
+            return;
+        }
 
-            display_name:
-                cleanText(
-                    me?.display_name ||
-                        state.user.display_name,
-                    50
-                ),
-        };
+        state.user.display_name = cleanText(me?.display_name || state.user.display_name, 50);
 
         storeUserCache(state.user);
 
@@ -4557,7 +4726,7 @@ async function renderAccount() {
         await renderAccountTab();
     } catch (error) {
         const target =
-            $("#account-content");
+            $("#account-content", page);
 
         if (target) {
             target.replaceChildren(
@@ -4692,6 +4861,7 @@ function createProfileTab() {
 
     const display =
         node("input", {
+            id: "account-display-name",
             type: "text",
 
             value:
@@ -4733,6 +4903,7 @@ function createProfileTab() {
             },
             [
                 node("label", {
+                    attrs: { for: display.id },
                     text:
                         "Отображаемое имя",
                 }),
@@ -4752,6 +4923,7 @@ function createProfileTab() {
 
     const oldPassword =
         node("input", {
+            id: "account-old-password",
             type:
                 "password",
 
@@ -4766,6 +4938,7 @@ function createProfileTab() {
 
     const newPassword =
         node("input", {
+            id: "account-new-password",
             type:
                 "password",
 
@@ -4809,6 +4982,7 @@ function createProfileTab() {
             },
             [
                 node("label", {
+                    attrs: { for: oldPassword.id },
                     text:
                         "Текущий пароль",
                 }),
@@ -4825,6 +4999,7 @@ function createProfileTab() {
             },
             [
                 node("label", {
+                    attrs: { for: newPassword.id },
                     text:
                         "Новый пароль",
                 }),
@@ -4963,6 +5138,7 @@ function openDeleteAccountModal() {
 
     const password =
         node("input", {
+            id: "delete-account-password",
             type:
                 "password",
 
@@ -4997,6 +5173,7 @@ function openDeleteAccountModal() {
             },
             [
                 node("label", {
+                    attrs: { for: password.id },
                     text:
                         "Текущий пароль",
                 }),
@@ -5357,7 +5534,12 @@ async function renderMarksTab(
 async function renderFriendsTab(
     target
 ) {
-    target.append(
+    const list = node("div", {
+        className: "list",
+        id: "friends-list",
+    }, node("div", { className: "skeleton h-64" }));
+
+    target.replaceChildren(
         node("h2", {
             className:
                 "section-title",
@@ -5365,21 +5547,7 @@ async function renderFriendsTab(
             text:
                 "Друзья",
         }),
-
-        node(
-            "div",
-            {
-                className:
-                    "list",
-
-                id:
-                    "friends-list",
-            },
-            node("div", {
-                className:
-                "skeleton h-64",
-            })
-        )
+        list
     );
 
     try {
@@ -5388,10 +5556,7 @@ async function renderFriendsTab(
                 "/api/v1/me/friends?page=1&limit=50"
             );
 
-        const list =
-            $("#friends-list");
-
-        if (!list) {
+        if (list.parentElement !== target) {
             return;
         }
 
@@ -5470,7 +5635,7 @@ async function renderFriendsTab(
             );
         }
     } catch (error) {
-        target.replaceChildren(
+        list.replaceChildren(
             node("div", {
                 className:
                     "error-state",
@@ -5556,14 +5721,41 @@ async function fetchMovies(
     return results;
 }
 
+function loadInitialPage() {
+    const splash = $("#startup-screen");
+    if (!splash || (location.hash && location.hash !== "#/")) {
+        navigate();
+        return;
+    }
+
+    splash.hidden = false;
+    const started = performance.now();
+    window.addEventListener("hashchange", () => { splash.hidden = true; }, { once: true });
+    navigate().finally(() => {
+        if (splash.hidden || reducedMotion()) {
+            splash.hidden = true;
+            return;
+        }
+        window.setTimeout(() => {
+            if (splash.hidden) {
+                return;
+            }
+            splash.classList.add("leaving");
+            window.setTimeout(() => { splash.hidden = true; }, 280);
+        }, Math.max(0, 420 - (performance.now() - started)));
+    });
+}
+
 function boot() {
     applyTheme(
         state.theme
     );
 
-    $(".brand-mark")?.replaceChildren(
-        createHyena("brand")
-    );
+    $(".skip-link")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        main.focus();
+        main.scrollIntoView();
+    });
 
     const themeToggle =
         $("#theme-toggle");
@@ -5581,42 +5773,28 @@ function boot() {
         );
     }
 
-    const mobileSearch =
-        $("#mobile-search");
+    $("#mobile-profile")?.addEventListener("click", (event) => {
+        if (!isSignedIn()) {
+            event.preventDefault();
+            openAuthModal("login");
+        }
+    });
 
-    if (mobileSearch) {
-        mobileSearch.addEventListener(
-            "click",
-            () => {
-                if (
-                    currentRoute()
-                        .kind !==
-                    "catalog"
-                ) {
-                    location.hash =
-                        "#/";
-                }
+    $("#back-to-top")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        $(".brand")?.focus({ preventScroll: true });
+        window.scrollTo({ top: 0, behavior: reducedMotion() ? "instant" : "smooth" });
+    });
 
-                window.setTimeout(
-                    () =>
-                        $(
-                            "#hero-search"
-                        )?.focus(),
-                    100
-                );
-            }
-        );
-    }
+    window.addEventListener("resize", positionCatalogPreview);
+    document.addEventListener("visibilitychange", () => {
+        document.documentElement.classList.toggle("page-hidden", document.hidden);
+    });
 
     window.addEventListener(
         "hashchange",
         navigate
     );
-
-    // В фоновой вкладке декоративные анимации ставятся на паузу (см. .page-hidden в styles.css).
-    document.addEventListener("visibilitychange", () => {
-        document.documentElement.classList.toggle("page-hidden", document.hidden);
-    });
 
     window.addEventListener(
         "keydown",
@@ -5627,6 +5805,8 @@ function boot() {
                 modalRoot.childElementCount
             ) {
                 closeModal();
+            } else if (event.key === "Escape" && catalogPreview) {
+                closeCatalogPreview(true);
             }
         }
     );
@@ -5634,7 +5814,7 @@ function boot() {
     initFeatures();
     renderHeader();
 
-    navigate();
+    loadInitialPage();
     restoreSession();
 }
 
@@ -5645,7 +5825,7 @@ function initFeatures() {
         openConfirmModal, requireAuth, isSignedIn, cleanText, isPositiveID,
         fetchMovies, posterElement, createMovieCard, createSkeletons,
         readableType, formatNumber, mediaUrl, on, emit, navigate,
-        createHyena, currentRoute, addFriend, ext,
+        createLogo, currentRoute, addFriend, renderFriendsTab, ext,
     });
 
     const features = Array.isArray(globalThis.TREVIEWER_FEATURES)

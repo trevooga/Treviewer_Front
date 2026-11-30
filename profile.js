@@ -25,7 +25,7 @@ const TAG_STYLES = [
     ["underline", "Подчёркнутый"],
 ];
 
-const TAG_SWATCHES = ["#e0821a", "#e5484d", "#30a46c", "#3e63dd", "#8e4ec6", "#f5d90a", "#ececec", "#1b1c1e"];
+const TAG_SWATCHES = ["#808080", "#252525", "#454545", "#626262", "#a0a0a0", "#bcbcbc", "#dedede", "#f5f5f5"];
 
 const MEDIA = {
     avatar: { width: 256, height: 256, label: "Аватар", saved: "Аватар обновлён." },
@@ -200,7 +200,7 @@ function feature(core) {
         if (bannerUrl) {
             banner.append(node("img", { attrs: { src: bannerUrl, alt: "", decoding: "async" } }));
         } else {
-            banner.append(core.createHyena("banner"));
+            banner.append(core.createLogo("banner"));
         }
 
         const head = node("div", { className: "profile-head" }, [
@@ -213,6 +213,20 @@ function feature(core) {
         ]);
 
         const out = [banner, head];
+        if (isOwn) {
+            const list = node("div");
+            const friends = node("details", {
+                className: "profile-friends",
+                on: {
+                    toggle: (event) => {
+                        if (event.currentTarget.open && !list.firstElementChild) {
+                            core.renderFriendsTab(list);
+                        }
+                    },
+                },
+            }, [node("summary", { className: "button subtle", text: "Друзья" }), list]);
+            out.push(friends);
+        }
 
         const favorite = movies.get(Number(profile.favorite_movie_id));
         if (favorite) {
@@ -248,7 +262,7 @@ function feature(core) {
 
         const actions = [];
         if (profile.can_message && profile.has_keys) {
-            actions.push(button("Сообщение", "primary", () => core.emit("compose", { user: profile })));
+            actions.push(button("Сообщение", "primary message-action", () => core.emit("compose", { user: profile })));
         } else {
             actions.push(node("span", {
                 className: "muted action-hint",
@@ -331,6 +345,8 @@ function feature(core) {
             recommend = value;
             yes.classList.toggle("active", value);
             no.classList.toggle("active", !value);
+            yes.setAttribute("aria-pressed", String(value));
+            no.setAttribute("aria-pressed", String(!value));
         }
         setRecommend(recommend);
 
@@ -339,7 +355,7 @@ function feature(core) {
             id: "review-text",
             value: review?.text || "",
             placeholder: "Пара слов о фильме (необязательно)",
-            attrs: { maxlength: MAX_REVIEW_LENGTH, rows: 4 },
+            attrs: { maxlength: MAX_REVIEW_LENGTH, rows: 4, "aria-label": "Текст отзыва" },
             on: { input: () => updateCounter() },
         });
         const updateCounter = () => {
