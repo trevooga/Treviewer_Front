@@ -53,7 +53,7 @@ jobs:
         run: docker save -o "${IMAGE}-${VERSION}.tar" "${IMAGE}:latest" "${IMAGE}:${VERSION}"
 
       - name: Package static files
-        run: tar -czf "${IMAGE}-static-${VERSION}.tar.gz" index.html app.js config.js crypto.js profile.js messenger.js styles.css hyena.svg
+        run: tar -czf "${IMAGE}-static-${VERSION}.tar.gz" index.html app.js config.js crypto.js profile.js messenger.js styles.css logo.svg
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2

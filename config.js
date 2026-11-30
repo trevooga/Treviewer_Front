@@ -11,7 +11,7 @@ window.TREVIEWER_CONFIG = Object.freeze({
   appName: "treviewer",
   requestTimeoutMs: 12000,
   searchDebounceMs: 450,
-  pageSize: 20,
+  pageSize: 25,
   // Плеер принимается только с этих доверенных origin. Добавляйте значения осознанно.
   trustedPlayerOrigins: ["https://kinodivbox.github.io"],
   // API не предоставляет endpoint со справочниками, поэтому разрешённые фильтры заданы явно.

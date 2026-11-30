@@ -38,7 +38,7 @@
 
 | Раздел | Что умеет |
 | ------ | --------- |
-| Каталог | Поиск по названию с debounce, фильтры: год, рейтинг, жанры, страны, тип; сортировка; пагинация |
+| Каталог | Сетка постеров или список, поиск по названию с debounce, фильтры: год, рейтинг, жанры, страны, тип; сортировка; пагинация по 25, 50 или 100 фильмов |
 | Фильм | Постер, описание, рейтинги КП/IMDb, встроенный плеер, актёры, избранное, оценка, комментарии |
 | Плеер | Встроен под описанием фильма и загружается сразу (`iframe` kinodivbox, выбор балансера: Collaps, Alloha, Kodik…) |
 | Аккаунт | Регистрация, вход на 30 дней (HttpOnly-кука), смена имени и пароля, удаление аккаунта |
@@ -68,7 +68,7 @@
 - в CSP достаточно `connect-src 'self'`.
 
 Навигация — hash-роутинг: `#/` (каталог), `#/movie/<id>`, `#/user/<id>`, `#/messages`, `#/messages/<id>`,
-`#/favorites`, `#/profile`.
+`#/favorites`, `#/friends`, `#/profile`.
 
 Сессия — HttpOnly-кука от API на 30 дней: вход сохраняется после закрытия браузера, а JavaScript
 страницы токен не видит. Изменяющие запросы отправляются с заголовком `X-Requested-With: treviewer` (CSRF).
@@ -83,7 +83,7 @@ crypto.js                   сквозное шифрование (WebCrypto): �
 profile.js                  профили, отзывы, теги, настройки, загрузка аватара и обложки
 messenger.js                сообщения, уведомления, «Поделиться»
 styles.css                  стили, темы, анимации, адаптивность
-hyena.svg                   маскот-гиена (favicon)
+logo.svg                   знак treviewer и favicon
 Dockerfile                  образ nginx со статикой и прокси /api
 docker/default.conf.template  конфиг nginx (адрес API подставляется из API_UPSTREAM)
 tests/                      unit-тесты на node:test + jsdom
@@ -103,7 +103,7 @@ window.TREVIEWER_CONFIG = Object.freeze({
   appName: "treviewer",
   requestTimeoutMs: 12000,                               // таймаут запроса, 2000–30000
   searchDebounceMs: 450,                                 // задержка поиска при вводе, 150–1500
-  pageSize: 20,                                          // фильмов на странице, 1–50
+  pageSize: 25,                                          // фильмов на странице, 25, 50 или 100
   trustedPlayerOrigins: ["https://kinodivbox.github.io"], // откуда разрешён плеер
   filterOptions: { genres: [/* ... */], countries: [/* ... */] },
 });
@@ -126,7 +126,7 @@ window.TREVIEWER_CONFIG = Object.freeze({
 
 - `connect-src` — куда фронту можно делать запросы. Если API на другом домене — добавьте его сюда.
 - `frame-src` — откуда можно встраивать плеер. Должен совпадать с `trustedPlayerOrigins`.
-- `style-src`/`font-src` разрешают Google Fonts (Unbounded, Onest и пиксельный Press Start 2P для тегов).
+- `style-src`/`font-src` разрешают Google Fonts (Roboto Flex и пиксельный Press Start 2P для тегов).
 - `img-src` включает `blob:` — для предпросмотра загружаемого аватара.
 
 ## Запуск локально
@@ -196,7 +196,7 @@ docker run -d --name treviewer-front -e API_UPSTREAM=http://host.docker.internal
 В релизе есть архив `treviewer-front-static-v1.0.N.tar.gz`, или скопируйте файлы из репозитория:
 
 ```bash
-scp index.html app.js config.js crypto.js profile.js messenger.js styles.css hyena.svg user@server:/var/www/treviewer/
+scp index.html app.js config.js crypto.js profile.js messenger.js styles.css logo.svg user@server:/var/www/treviewer/
 ssh user@server "chown -R www-data:www-data /var/www/treviewer"
 ```
 
@@ -358,7 +358,7 @@ curl -s https://example.com/api/v1/movies/258687/player
 
 Сайт рассчитан на телефоны и ноутбуки без лишнего нагрева:
 
-- **В простое ничего не анимируется.** Гиена виляет хвостом при появлении и при наведении; фоновые пятна статичны.
+- **Фоновый градиент** плавно движется на открытой вкладке и ставится на паузу, когда вкладка скрыта. Системная настройка уменьшения движения отключает движение фона.
   Анимации появления после окончания снимаются со своих GPU-слоёв (`animation-fill-mode: backwards`).
 - После открытия ключа сообщений видимая вкладка получает сигналы об изменениях по одному потоку SSE (`/api/v1/me/events`).
   Поток передаёт тип события. После него браузер запрашивает изменения через авторизованный API и расшифровывает сообщения локально.

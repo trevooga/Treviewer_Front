@@ -26,7 +26,7 @@ test("validateConfig clamps numeric settings", () => {
 
     assert.equal(cfg.apiBaseUrl, "https://api.example.com");
     assert.equal(cfg.requestTimeoutMs, 12000);
-    assert.equal(cfg.pageSize, 20);
+    assert.equal(cfg.pageSize, 25);
     assert.equal(cfg.searchDebounceMs, 450);
     assert.deepEqual(cfg.trustedPlayerOrigins, []);
 });

@@ -7,10 +7,10 @@
     <!-- При смене apiBaseUrl обновите адрес в connect-src. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' https: http: data: blob:; frame-src https://kinodivbox.github.io; media-src 'none';" />
     <title>treviewer</title>
-    <link rel="icon" type="image/svg+xml" href="hyena.svg" />
+    <link rel="icon" type="image/svg+xml" href="logo.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;family=Press+Start+2P&amp;family=Unbounded:wght@500;700&amp;display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&amp;family=Roboto+Flex:wdth,wght@100..125,300..650&amp;display=swap" />
     <link rel="stylesheet" href="styles.css" />
     <script src="config.js" defer></script>
     <script src="crypto.js" defer></script>
@@ -19,35 +19,46 @@
     <script src="app.js" defer></script>
   </head>
   <body>
+    <div class="startup-screen" id="startup-screen" aria-hidden="true" hidden>
+      <span class="startup-wordmark">treviewer</span>
+      <span class="tv-logo"></span>
+    </div>
     <a class="skip-link" href="#main-content">К содержимому</a>
-    <div class="ambient" aria-hidden="true"><span></span><span></span></div>
     <header class="site-header" id="site-header">
       <a class="brand" href="#/" aria-label="treviewer, на главную">
-        <span class="brand-mark" aria-hidden="true"></span><span>treviewer</span>
+        <span class="tv-logo" aria-hidden="true"></span><span>treviewer</span>
       </a>
       <nav class="desktop-nav" aria-label="Основная навигация">
-        <a href="#/" data-nav="catalog">Каталог</a>
-        <a href="#/favorites" data-nav="favorites">Моё кино</a>
+        <a href="#/friends" data-nav="friends">Друзья</a>
         <a href="#/messages" data-nav="messages">Сообщения <span class="nav-badge" data-unread hidden></span></a>
+        <a href="#/favorites" data-nav="favorites">Избранное</a>
       </nav>
       <div class="header-actions">
-        <button class="icon-button notify-button" id="notify-button" type="button" aria-label="Уведомления" title="Уведомления" hidden>
-          <svg class="bell" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg><span class="nav-badge" id="notify-badge" hidden></span>
+        <button class="icon-button notify-button" id="notify-button" type="button" aria-label="Уведомления" aria-controls="notify-panel" aria-expanded="false" title="Уведомления" hidden>
+          <svg class="bell" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 20h4M5 16h14l-2-3V9a5 5 0 0 0-10 0v4z"/></svg><span class="nav-badge" id="notify-badge" hidden></span>
         </button>
         <button class="icon-button" id="theme-toggle" type="button" aria-label="Переключить тему" title="Переключить тему">
-          <span aria-hidden="true">◐</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path class="theme-half" d="M12 5a7 7 0 0 1 0 14z"/></svg>
         </button>
         <button class="profile-button" id="auth-button" type="button">Войти</button>
+        <a class="icon-button settings-button" id="settings-button" href="#/profile" aria-label="Настройки профиля" title="Настройки профиля" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3h4l.5 2.4 1.7 1 2.4-.8 2 3.5-1.9 1.7v2.1l1.9 1.7-2 3.5-2.4-.8-1.7 1-.5 2.4h-4l-.5-2.4-1.7-1-2.4.8-2-3.5 1.9-1.7v-2.1L3.4 9.1l2-3.5 2.4.8 1.7-1z"/><circle cx="12" cy="12" r="3"/></svg>
+        </a>
       </div>
     </header>
 
     <main id="main-content" tabindex="-1"></main>
+    <footer class="page-footer">
+      <a href="#site-header" id="back-to-top" class="button subtle">
+        <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>Наверх
+      </a>
+    </footer>
 
     <nav class="mobile-nav" aria-label="Мобильная навигация">
-      <a href="#/" data-nav="catalog"><span aria-hidden="true">⌂</span>Каталог</a>
-      <button type="button" id="mobile-search"><span aria-hidden="true">⌕</span>Поиск</button>
-      <a href="#/messages" data-nav="messages"><span aria-hidden="true">✉</span>Чаты<span class="nav-badge" data-unread hidden></span></a>
-      <a href="#/favorites" data-nav="favorites"><span aria-hidden="true">♡</span>Моё</a>
+      <a href="#/" data-nav="catalog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 11 8.5-7 8.5 7M6 9v11h12V9m-8 11v-6h4v6"/></svg>Главная</a>
+      <a href="#/messages" data-nav="messages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H9l-5 3V5Zm4 5h8m-8 3h5"/></svg>Чаты<span class="nav-badge" data-unread hidden></span></a>
+      <a href="#/favorites" data-nav="favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-3-5 3z"/></svg>Моё кино</a>
+      <a href="#/profile" id="mobile-profile" data-nav="user"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 5 0 0 1 14 0v1"/></svg>Профиль</a>
     </nav>
 
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
