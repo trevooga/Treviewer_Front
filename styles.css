@@ -138,6 +138,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 
 main { width: min(var(--page-width), 100%); margin-inline: auto; padding: 0 var(--gutter) 2.5rem; }
 .page-footer { width: min(var(--page-width), 100%); margin-inline: auto; display: flex; justify-content: flex-end; padding: 0 var(--gutter) 2rem; }
+.page-footer[hidden] { display: none; }
 .page-footer .button { border-radius: 999px; gap: .5rem; }
 .page-footer .line-icon { width: 16px; height: 16px; transition: transform 0.288s var(--spring); }
 .page-footer .button:is(:hover, :focus-visible) .line-icon { transform: translateY(-2px); }
@@ -462,6 +463,11 @@ body::before {
 .list-item { display: flex; justify-content: space-between; align-items: center; gap: .7rem; padding: .75rem .9rem; border-bottom: 1px solid var(--line); animation: rise 0.48s var(--ease) backwards; transition: border-color 0.24s, transform 0.3s var(--spring); }
 .list-item:hover { border-color: var(--accent-strong); transform: translateX(3px); }
 .list-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 460; }
+.friend-row { gap: .45rem; }
+.friend-profile { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: .65rem; }
+.friend-profile:hover .list-item-title { text-decoration: underline; }
+.button.friend-message { flex: 0 0 44px; padding: 0; }
+.button.friend-remove { padding-inline: .65rem; font-size: .85rem; }
 .muted { color: var(--muted); }
 .danger-zone { border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
 
@@ -531,6 +537,7 @@ body::before {
 @media (max-width: 780px) {
   :root { --header-height: 61px; }
   html { scroll-padding-bottom: 5.5rem; }
+  body { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
   .site-header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .25rem; }
   .site-header .brand { grid-area: 1 / 2; justify-self: center; font-size: clamp(1.43rem, 6vw, 1.9rem); }
   .brand > .tv-logo, .desktop-nav, #auth-button, .page-size-stepper { display: none; }
@@ -542,7 +549,7 @@ body::before {
   .catalog-heading { text-align: center; }
   .page-size-native { display: block; }
   main { padding-bottom: 2rem; }
-  .page-footer { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
+  .page-footer { padding-bottom: 0; }
   .search-panel { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
   .search-panel .filter-trigger { justify-self: start; }
   .search-panel .filter-trigger { padding-inline: .55rem; }
@@ -881,14 +888,18 @@ body::before {
 }
 @media (max-width: 360px) {
 }
-.profile-friends { display: none; }
+.own-profile-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: clamp(.5rem, 3vw, 2rem); }
+.own-profile-actions { padding-bottom: .5rem; }
+.profile-friends-toggle, .profile-friends-panel { display: none; }
 @media (max-width: 780px) {
-  .profile-friends { display: block; margin-top: 1.4rem; }
-  .profile-friends summary { cursor: pointer; list-style: none; }
-  .profile-friends summary::-webkit-details-marker { display: none; }
-  .profile-friends summary::after { content: ""; display: block; width: 6px; height: 6px; border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg); transition: transform .27s var(--ease); }
-  .profile-friends[open] summary::after { transform: rotate(225deg); }
-  .profile-friends .section-title { margin-top: .85rem; }
+  .own-profile-heading { display: block; padding: 0; }
+  .own-profile-actions { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-top: 1.4rem; padding: 0; }
+  .own-profile-actions .button { padding-inline: clamp(.65rem, 3vw, 1.05rem); }
+  .profile-friends-toggle { display: inline-flex; }
+  .profile-friends-toggle::after { content: ""; display: block; width: 6px; height: 6px; border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg); transition: transform .27s var(--ease); }
+  .profile-friends-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
+  .profile-friends-panel:not([hidden]) { display: block; margin-top: .6rem; }
+  .friend-row { padding-inline: .25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   body::before { animation: none; opacity: .7; }

@@ -90,11 +90,15 @@ function feature(core) {
     function avatarElement(user, size = "md") {
         const wrap = node("span", { className: `avatar avatar-${size}`, attrs: { "aria-hidden": "true" } });
         const url = core.mediaUrl(user?.avatar_url);
+        const initial = cleanText(user?.display_name || "?", 50).slice(0, 1).toUpperCase();
 
         if (url) {
-            wrap.append(node("img", { attrs: { src: url, alt: "", loading: "lazy", decoding: "async" } }));
+            wrap.append(node("img", {
+                attrs: { src: url, alt: "", loading: "lazy", decoding: "async" },
+                on: { error: () => wrap.replaceChildren(initial) },
+            }));
         } else {
-            wrap.append(cleanText(user?.display_name || "?", 50).slice(0, 1).toUpperCase());
+            wrap.append(initial);
         }
         return wrap;
     }
@@ -157,6 +161,21 @@ function feature(core) {
         ]);
     }
 
+    function reviewCards(reviews, movies) {
+        const cards = [];
+        const seen = new Set();
+        for (const review of reviews) {
+            const savedId = Number(review.art_id);
+            const movie = movies.get(savedId);
+            const id = isPositiveID(movie?.id) ? Number(movie.id) : savedId;
+            if (!seen.has(id)) {
+                seen.add(id);
+                cards.push(reviewCard(review, movie));
+            }
+        }
+        return cards;
+    }
+
     function section(title, content) {
         return node("section", { className: "section profile-section" }, [
             node("div", { className: "section-header" }, node("h2", { text: title })),
@@ -184,7 +203,7 @@ function feature(core) {
                 movieIds.add(profile.favorite_movie_id);
             }
 
-            const movies = new Map((await core.fetchMovies([...movieIds])).map((m) => [Number(m.id), m]));
+            const movies = new Map(await core.fetchMovieEntries([...movieIds]));
             page.replaceChildren(...buildUserPage(profile, reviews, tags, movies));
         } catch (error) {
             page.replaceChildren(node("div", { className: "error-state", text: readApiError(error, "Профиль не найден.") }));
@@ -193,6 +212,7 @@ function feature(core) {
 
     function buildUserPage(profile, reviews, tags, movies) {
         const reviewByMovie = new Map(reviews.map((r) => [r.art_id, r]));
+        const cards = reviewCards(reviews, movies);
         const isOwn = state.user?.id === profile.id;
 
         const banner = node("div", { className: "profile-banner" });
@@ -207,31 +227,40 @@ function feature(core) {
             avatarElement(profile, "xl"),
             node("div", { className: "profile-identity" }, [
                 node("h1", { text: cleanText(profile.display_name, 50) }),
-                node("p", { className: "muted", text: `${reviews.length} ${reviewWord(reviews.length)}` }),
+                node("p", { className: "muted", text: `${cards.length} ${reviewWord(cards.length)}` }),
             ]),
-            node("div", { className: "profile-actions" }, profileActions(profile, isOwn)),
+            isOwn ? null : node("div", { className: "profile-actions" }, profileActions(profile)),
         ]);
 
-        const out = [banner, head];
+        let heading = head;
         if (isOwn) {
-            const list = node("div");
-            const friends = node("details", {
-                className: "profile-friends",
-                on: {
-                    toggle: (event) => {
-                        if (event.currentTarget.open && !list.firstElementChild) {
-                            core.renderFriendsTab(list);
-                        }
-                    },
-                },
-            }, [node("summary", { className: "button subtle", text: "Друзья" }), list]);
-            out.push(friends);
+            const list = node("div", {
+                id: "profile-friends-panel",
+                className: "profile-friends-panel",
+                attrs: { hidden: "" },
+            });
+            const friends = button("Друзья", "subtle profile-friends-toggle", (event) => {
+                const open = list.hidden;
+                list.hidden = !open;
+                event.currentTarget.setAttribute("aria-expanded", String(open));
+                if (open && !list.firstElementChild) {
+                    core.renderFriendsTab(list, { showHeading: false });
+                }
+            }, { attrs: { "aria-controls": list.id, "aria-expanded": "false" } });
+            const settings = node("a", { className: "button", href: "#/profile", text: "Настроить профиль" });
+            heading = node("div", { className: "own-profile-heading" }, [
+                head,
+                node("div", { className: "own-profile-actions" }, [friends, settings]),
+                list,
+            ]);
         }
 
-        const favorite = movies.get(Number(profile.favorite_movie_id));
+        const out = [banner, heading];
+        const favoriteId = Number(profile.favorite_movie_id);
+        const favorite = movies.get(favoriteId);
         if (favorite) {
             out.push(section("Любимый фильм", node("div", { className: "favorite-movie" },
-                shelfCard(favorite, tags.find((t) => t.art_id === favorite.id), reviewByMovie.get(favorite.id)))));
+                shelfCard(favorite, tags.find((t) => t.art_id === favoriteId), reviewByMovie.get(favoriteId)))));
         }
 
         const shelf = tags.filter((t) => movies.has(t.art_id));
@@ -240,8 +269,8 @@ function feature(core) {
                 shelf.map((t) => shelfCard(movies.get(t.art_id), t, reviewByMovie.get(t.art_id))))));
         }
 
-        out.push(section("Отзывы", reviews.length
-            ? node("div", { className: "review-list" }, reviews.map((r) => reviewCard(r, movies.get(r.art_id))))
+        out.push(section("Отзывы", cards.length
+            ? node("div", { className: "review-list" }, cards)
             : node("div", { className: "empty", text: "Пока нет ни одного отзыва." })));
 
         return out;
@@ -252,10 +281,7 @@ function feature(core) {
         return forms[new Intl.PluralRules("ru-RU").select(n)];
     }
 
-    function profileActions(profile, isOwn) {
-        if (isOwn) {
-            return [node("a", { className: "button", href: "#/profile", text: "Настроить профиль" })];
-        }
+    function profileActions(profile) {
         if (!core.isSignedIn()) {
             return [button("Войти, чтобы написать", "subtle", () => core.requireAuth())];
         }
@@ -282,7 +308,7 @@ function feature(core) {
 
     // ---------- Отзыв на странице фильма ----------
 
-    function createReviewSection(movie) {
+    function createReviewSection(movie, requestedId = Number(movie.id)) {
         const wrap = node("section", { className: "section review-editor" }, [
             node("div", { className: "section-header" }, node("h2", { text: "Ваша оценка" })),
         ]);
@@ -299,14 +325,25 @@ function feature(core) {
         const body = node("div", { className: "panel" }, core.createSkeletons(1));
         wrap.append(body);
 
-        api(`/api/v1/me/reviews/${movie.id}`)
+        const movieId = Number(movie.id);
+        const loadReview = () => api(`/api/v1/me/reviews/${movieId}`);
+        const review = requestedId === movieId
+            ? loadReview()
+            : api(`/api/v1/me/reviews/${requestedId}`).catch((error) => {
+                if (error.status === 404) {
+                    return loadReview();
+                }
+                throw error;
+            });
+        review
             .catch(() => null)
-            .then((review) => body.replaceChildren(...reviewForm(movie, review)));
+            .then((savedReview) => body.replaceChildren(...reviewForm(movie, savedReview)));
 
         return wrap;
     }
 
     function reviewForm(movie, review) {
+        const reviewId = review?.art_id ?? movie.id;
         const values = Object.fromEntries(CRITERIA.map(([key]) => [key, review?.[key] || 7]));
         let recommend = review ? review.recommend : true;
 
@@ -367,7 +404,7 @@ function feature(core) {
         const save = button(review ? "Обновить отзыв" : "Сохранить отзыв", "primary", async () => {
             save.disabled = true;
             try {
-                await api(`/api/v1/me/reviews/${movie.id}`, {
+                await api(`/api/v1/me/reviews/${reviewId}`, {
                     method: "PUT",
                     body: { ...values, recommend, text: text.value.trim() },
                 });
@@ -381,7 +418,7 @@ function feature(core) {
 
         const remove = review ? button("Удалить", "subtle", async () => {
             try {
-                await api(`/api/v1/me/reviews/${movie.id}`, { method: "DELETE" });
+                await api(`/api/v1/me/reviews/${reviewId}`, { method: "DELETE" });
                 showToast("Отзыв удалён.", "success");
                 remove.closest(".panel")?.replaceChildren(...reviewForm(movie, null));
             } catch (error) {
@@ -685,9 +722,9 @@ function feature(core) {
 
         try {
             const reviews = await api("/api/v1/me/reviews?page=1&limit=50");
-            const movies = new Map((await core.fetchMovies(reviews.map((r) => r.art_id))).map((m) => [Number(m.id), m]));
+            const movies = new Map(await core.fetchMovieEntries([...new Set(reviews.map((r) => r.art_id))]));
             list.replaceChildren(...(reviews.length
-                ? reviews.map((r) => reviewCard(r, movies.get(r.art_id)))
+                ? reviewCards(reviews, movies)
                 : [node("div", { className: "empty", text: "Вы ещё не оценили ни одного фильма. Оценка ставится на странице фильма." })]));
         } catch (error) {
             list.replaceChildren(node("div", { className: "error-state", text: readApiError(error) }));

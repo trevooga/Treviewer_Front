@@ -1987,7 +1987,7 @@ async function openCatalogPreview(card, movie) {
         className: "film-preview",
         attrs: { "aria-labelledby": title.id },
     }, node("div", { className: "film-preview-inner" }, [
-        posterElement(movie, "film-preview-poster"),
+        posterElement(movie, "film-preview-poster", false, { urls: posterUrls(movie) }),
         node("div", { className: "film-preview-copy" }, [
             title, details,
             node("div", { className: "film-preview-actions" }, [
@@ -2014,23 +2014,55 @@ async function openCatalogPreview(card, movie) {
     try {
         const full = await api(`/api/v1/movies/${id}`, { auth: false, signal: controller.signal });
         if (!controller.signal.aborted) {
-            paintCatalogPreview(details, { ...movie, ...full });
+            paintCatalogPreview(details, { ...movie, ...full }, movie);
         }
     } catch {
         // Keep the catalogue metadata and links if the detailed record is unavailable.
     }
 }
 
-function paintCatalogPreview(target, movie) {
+function catalogDescription(movie) {
+    return cleanText(movie?.short_description, 700) || cleanText(movie?.description, 700);
+}
+
+function paintCatalogPreview(target, movie, initial = movie) {
     const scores = [["КП", movie.rating?.kp], ["IMDb", movie.rating?.imdb]]
         .filter(([, value]) => Number(value) > 0)
         .map(([label, value]) => node("span", { className: "preview-score", text: `${label} ${Number(value).toFixed(1)}` }));
-    const description = cleanText(movie.short_description || movie.description, 700);
+    const description = catalogDescription(movie) || catalogDescription(initial);
     target.replaceChildren(
         node("p", { className: "metadata", text: [movie.year, readableType(movie.type)].filter(Boolean).join(" · ") }),
         node("div", { className: "preview-scores" }, scores),
         node("p", { className: "description", text: description || "Описание пока недоступно." })
     );
+}
+
+function posterUrls(movie) {
+    const urls = [];
+    for (const value of [movie?.poster?.preview_url, movie?.poster?.url]) {
+        const url = validHttpUrl(value);
+        if (url && !urls.includes(url.href)) {
+            urls.push(url.href);
+        }
+    }
+    return urls;
+}
+
+function isCompleteCatalogMovie(movie) {
+    return Boolean(
+        cleanText(movie?.name, 120)
+        && catalogDescription(movie)
+        && posterUrls(movie).length
+    );
+}
+
+function catalogEmptyState(serverHasResults) {
+    return node("div", {
+        className: "empty",
+        text: serverHasResults
+            ? "На этой странице нет фильмов с названием, описанием и постером."
+            : "Ничего не найдено. Попробуйте изменить запрос или фильтры.",
+    });
 }
 
 function renderSearchResults(
@@ -2050,21 +2082,32 @@ function renderSearchResults(
             ? result.docs
             : [];
 
+    const total =
+        Number(result?.total) || 0;
+
+    const movies = docs.filter(isCompleteCatalogMovie);
+
     clear(grid);
 
-    if (!docs.length) {
-        grid.append(
-            node("div", {
-                className:
-                    "empty",
-
-                text:
-                    "Ничего не найдено. Попробуйте изменить запрос или фильтры.",
-            })
-        );
+    if (!movies.length) {
+        grid.append(catalogEmptyState(total > 0));
     } else {
-        for (const movie of docs) {
-            const card = createMovieCard(movie);
+        for (const movie of movies) {
+            const card = createMovieCard(movie, {
+                urls: posterUrls(movie),
+                onPosterError: () => {
+                    if (!card.isConnected) {
+                        return;
+                    }
+                    if (catalogPreview?.card === card) {
+                        closeCatalogPreview();
+                    }
+                    card.remove();
+                    if (!grid.querySelector(".movie-card") && !grid.querySelector(".empty")) {
+                        grid.append(catalogEmptyState(total > 0));
+                    }
+                },
+            });
             if (isPositiveID(movie?.id)) {
                 card.setAttribute("aria-expanded", "false");
                 card.addEventListener("click", (event) => {
@@ -2078,9 +2121,6 @@ function renderSearchResults(
             grid.append(card);
         }
     }
-
-    const total =
-        Number(result?.total) || 0;
 
     const count =
         $("#result-count");
@@ -2166,13 +2206,11 @@ function renderPagination(
 function posterElement(
     movie,
     className = "",
-    decorative = false
+    decorative = false,
+    { urls, onPosterError } = {}
 ) {
-    const url =
-        validHttpUrl(
-            movie?.poster?.preview_url ||
-                movie?.poster?.url
-        );
+    const primary = urls ? null : validHttpUrl(movie?.poster?.preview_url || movie?.poster?.url);
+    const sources = urls ?? (primary ? [primary.href] : []);
 
     const fallback = () => node("span", {
         className: `poster-fallback ${className}`,
@@ -2180,7 +2218,7 @@ function posterElement(
         attrs: decorative ? { "aria-hidden": "true" } : {},
     });
 
-    if (!url) {
+    if (!sources.length) {
         return fallback();
     }
 
@@ -2189,7 +2227,7 @@ function posterElement(
             className,
 
             attrs: {
-                src: url.href,
+                src: sources[0],
 
                 alt: decorative ? "" :
                     cleanText(
@@ -2205,16 +2243,32 @@ function posterElement(
             },
         });
 
+    let nextUrl = 1;
     image.addEventListener(
         "error",
-        () => image.replaceWith(fallback())
+        () => {
+            if (urls && !image.isConnected) {
+                return;
+            }
+            if (nextUrl < sources.length) {
+                image.src = sources[nextUrl];
+                nextUrl += 1;
+                return;
+            }
+            if (onPosterError) {
+                onPosterError();
+                return;
+            }
+            image.replaceWith(fallback());
+        }
     );
 
     return image;
 }
 
 function createMovieCard(
-    movie
+    movie,
+    options = {}
 ) {
     const id =
         isPositiveID(movie?.id)
@@ -2241,7 +2295,7 @@ function createMovieCard(
                     "poster-wrap",
             },
             [
-                posterElement(movie, "", true),
+                posterElement(movie, "", true, options),
             ]
         );
 
@@ -2448,7 +2502,7 @@ async function renderMovie(id) {
             ),
 
             ext.profile
-                ? ext.profile.createReviewSection(movie)
+                ? ext.profile.createReviewSection(movie, id)
                 : createMarkSection(movie),
 
             ext.profile?.createTagSection(movie),
@@ -5237,485 +5291,216 @@ function openDeleteAccountModal() {
     openModal(content);
 }
 
-async function renderFavoritesTab(
-    target
-) {
-    target.append(
-        node("h2", {
-            className:
-                "section-title",
-
-            text:
-                "Избранное",
-        }),
-
-        node(
-            "div",
-            {
-                className:
-                    "movie-grid",
-
-                id:
-                    "favorites-grid",
-            },
-            createSkeletons(6)
-        )
-    );
+async function renderFavoritesTab(target) {
+    const grid = node("div", { className: "movie-grid" }, createSkeletons(6));
+    target.replaceChildren(node("h2", { className: "section-title", text: "Избранное" }), grid);
+    const userId = state.user?.id;
 
     try {
-        const ids =
-            await api(
-                "/api/v1/me/favorites?page=1&limit=50"
-            );
-
-        state.favorites =
-            new Set(
-                (
-                    Array.isArray(ids)
-                        ? ids
-                        : []
-                )
-                    .filter(
-                        isPositiveID
-                    )
-                    .map(Number)
-            );
-
-        const movies =
-            await fetchMovies(
-                [...state.favorites]
-            );
-
-        const grid =
-            $("#favorites-grid");
-
-        if (!grid) {
+        const ids = await api("/api/v1/me/favorites?page=1&limit=50");
+        if (!grid.isConnected || state.user?.id !== userId) {
             return;
         }
 
-        clear(grid);
+        const favorites = new Set((Array.isArray(ids) ? ids : []).filter(isPositiveID).map(Number));
+        state.favorites = favorites;
+        const movies = await fetchMovies([...favorites]);
+        const uniqueMovies = new Map(movies.map((movie) => [Number(movie.id), movie]));
 
-        if (!movies.length) {
-            grid.append(
-                node("div", {
-                    className:
-                        "empty",
-
-                    text:
-                        "В избранном пока пусто. Откройте фильм и нажмите «В избранное».",
-                })
-            );
-        } else {
-            movies.forEach(
-                (movie) =>
-                    grid.append(
-                        createMovieCard(
-                            movie
-                        )
-                    )
-            );
-        }
+        grid.replaceChildren(...(uniqueMovies.size
+            ? [...uniqueMovies.values()].map((movie) => createMovieCard(movie))
+            : [node("div", {
+                className: "empty",
+                text: "В избранном пока пусто. Откройте фильм и нажмите «В избранное».",
+            })]));
     } catch (error) {
-        target.replaceChildren(
-            node("div", {
-                className:
-                    "error-state",
-
-                text:
-                    readApiError(
-                        error
-                    ),
-            })
-        );
+        grid.replaceChildren(node("div", { className: "error-state", text: readApiError(error) }));
     }
 }
 
-async function renderMarksTab(
-    target
-) {
-    target.append(
-        node("h2", {
-            className:
-                "section-title",
-
-            text:
-                "Мои оценки",
-        }),
-
-        node(
-            "div",
-            {
-                className:
-                    "list",
-
-                id:
-                    "marks-list",
-            },
-            node("div", {
-                className:
-                "skeleton h-64",
-            })
-        )
-    );
+async function renderMarksTab(target) {
+    const list = node("div", { className: "list" }, node("div", { className: "skeleton h-64" }));
+    target.replaceChildren(node("h2", { className: "section-title", text: "Мои оценки" }), list);
+    const userId = state.user?.id;
 
     try {
-        const marks =
-            await api(
-                "/api/v1/me/marks?page=1&limit=50"
-            );
-
-        state.marks =
-            new Map(
-                (
-                    Array.isArray(
-                        marks
-                    )
-                        ? marks
-                        : []
-                )
-                    .filter(
-                        (item) =>
-                            isPositiveID(
-                                item?.art_id
-                            )
-                    )
-                    .map(
-                        (item) => [
-                            Number(
-                                item.art_id
-                            ),
-                            Number(
-                                item.mark
-                            ),
-                        ]
-                    )
-            );
-
-        // API оценок возвращает только art_id, поэтому названия догружаем отдельно.
-        const titles =
-            new Map(
-                (
-                    await fetchMovies(
-                        [...state.marks.keys()]
-                    )
-                ).map(
-                    (movie) => [
-                        Number(movie.id),
-                        cleanText(
-                            movie.name ||
-                                movie.alternative_name ||
-                                "",
-                            100
-                        ),
-                    ]
-                )
-            );
-
-        const list =
-            $("#marks-list");
-
-        if (!list) {
+        const marks = await api("/api/v1/me/marks?page=1&limit=50");
+        if (!list.isConnected || state.user?.id !== userId) {
             return;
         }
 
-        clear(list);
+        const savedMarks = new Map((Array.isArray(marks) ? marks : [])
+            .filter((item) => isPositiveID(item?.art_id))
+            .map((item) => [Number(item.art_id), Number(item.mark)]));
+        state.marks = savedMarks;
 
-        if (
-            !state.marks.size
-        ) {
-            list.append(
-                node("div", {
-                    className:
-                        "empty",
-
-                    text:
-                        "Вы ещё не оценили ни одного фильма.",
-                })
-            );
-        } else {
-            state.marks.forEach(
-                (
-                    mark,
-                    id
-                ) => {
-                    const row =
-                        node(
-                            "div",
-                            {
-                                className:
-                                    "list-item",
-                            },
-                            [
-                                node(
-                                    "a",
-                                    {
-                                        className:
-                                            "list-item-title",
-
-                                        href:
-                                            `#/movie/${id}`,
-
-                                        text:
-                                            titles.get(id) ||
-                                            `Фильм #${id}`,
-                                    }
-                                ),
-
-                                node(
-                                    "span",
-                                    {
-                                        className:
-                                            "muted",
-
-                                        text:
-                                            `${mark}/10`,
-                                    }
-                                ),
-
-                                button(
-                                    "Убрать",
-                                    "subtle compact",
-                                    async () => {
-                                        try {
-                                            await api(
-                                                `/api/v1/me/marks/${id}`,
-                                                {
-                                                    method:
-                                                        "DELETE",
-                                                }
-                                            );
-
-                                            state.marks.delete(
-                                                id
-                                            );
-
-                                            clear(target);
-
-                                            renderMarksTab(
-                                                target
-                                            );
-
-                                            showToast(
-                                                "Оценка удалена.",
-                                                "success"
-                                            );
-                                        } catch (error) {
-                                            showToast(
-                                                readApiError(
-                                                    error
-                                                ),
-                                                "error"
-                                            );
-                                        }
-                                    }
-                                ),
-                            ]
-                        );
-
-                    list.append(row);
-                }
-            );
+        const movies = new Map(await fetchMovieEntries([...savedMarks.keys()]));
+        // Каталог может вернуть один канонический фильм для нескольких сохранённых ID.
+        const groups = new Map();
+        for (const [savedId, mark] of savedMarks) {
+            const movie = movies.get(savedId);
+            const id = isPositiveID(movie?.id) ? Number(movie.id) : savedId;
+            let group = groups.get(id);
+            if (!group) {
+                group = { title: "", mark, savedIds: [] };
+                groups.set(id, group);
+            }
+            group.title ||= cleanText(movie?.name || movie?.alternative_name || "", 100);
+            group.savedIds.push(savedId);
         }
-    } catch (error) {
-        target.replaceChildren(
-            node("div", {
-                className:
-                    "error-state",
 
-                text:
-                    readApiError(
-                        error
-                    ),
-            })
-        );
+        if (!groups.size) {
+            list.replaceChildren(node("div", { className: "empty", text: "Вы ещё не оценили ни одного фильма." }));
+            return;
+        }
+
+        list.replaceChildren(...[...groups].map(([id, { title, mark, savedIds }]) =>
+            node("div", { className: "list-item" }, [
+                node("a", { className: "list-item-title", href: `#/movie/${id}`, text: title || `Фильм #${id}` }),
+                node("span", { className: "muted", text: `${mark}/10` }),
+                button("Убрать", "subtle compact", (event) => {
+                    event.currentTarget.disabled = true;
+                    removeMarks(savedIds, target, userId);
+                }),
+            ])
+        ));
+    } catch (error) {
+        list.replaceChildren(node("div", { className: "error-state", text: readApiError(error) }));
     }
 }
 
-async function renderFriendsTab(
-    target
-) {
-    const list = node("div", {
-        className: "list",
-        id: "friends-list",
-    }, node("div", { className: "skeleton h-64" }));
+async function removeMarks(savedIds, target, userId) {
+    const results = await Promise.allSettled(savedIds.map(async (id) => {
+        try {
+            await api(`/api/v1/me/marks/${id}`, { method: "DELETE" });
+        } catch (error) {
+            if (error.status !== 404) {
+                throw error;
+            }
+        }
+        if (state.user?.id === userId) {
+            state.marks.delete(id);
+        }
+    }));
+    if (state.user?.id !== userId) {
+        return;
+    }
 
-    target.replaceChildren(
-        node("h2", {
-            className:
-                "section-title",
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) {
+        showToast(readApiError(failed.reason), "error");
+    } else {
+        showToast("Оценка удалена.", "success");
+    }
+    if (target.isConnected) {
+        await renderMarksTab(target);
+    }
+}
 
-            text:
-                "Друзья",
-        }),
-        list
-    );
+async function renderFriendsTab(target, { showHeading = true } = {}) {
+    const list = node("div", { className: "list friends-list" }, node("div", { className: "skeleton h-64" }));
+    const heading = showHeading ? [node("h2", { className: "section-title", text: "Друзья" })] : [];
+    target.replaceChildren(...heading, list);
 
     try {
-        const friends =
-            await api(
-                "/api/v1/me/friends?page=1&limit=50"
-            );
-
+        const friends = await api("/api/v1/me/friends?page=1&limit=50");
         if (list.parentElement !== target) {
             return;
         }
 
-        clear(list);
+        const rows = (Array.isArray(friends) ? friends : [])
+            .filter((friend) => isPositiveID(friend?.id))
+            .map((friend) => {
+                const id = Number(friend.id);
+                const name = cleanText(friend.display_name, 50) || `Пользователь #${id}`;
+                const avatar = ext.profile?.avatarElement({
+                    display_name: name,
+                    avatar_url: friend.avatar_url ?? `/api/v1/users/${id}/avatar`,
+                }, "sm");
+                const messageLabel = `Написать: ${name}`;
+                const message = button(lineIcon("M4 5h16v12H9l-5 3V5Zm4 5h8m-8 3h5"), "subtle friend-message",
+                    (event) => openFriendMessage(id, event.currentTarget), {
+                        title: messageLabel,
+                        attrs: { "aria-label": messageLabel },
+                    });
+                const remove = button("Удалить", "subtle friend-remove", async (event) => {
+                    const control = event.currentTarget;
+                    const userId = state.user?.id;
+                    control.disabled = true;
+                    try {
+                        await api(`/api/v1/me/friends/${id}`, { method: "DELETE" });
+                        if (state.user?.id === userId) {
+                            showToast("Пользователь удалён из друзей.", "success");
+                            if (target.isConnected) {
+                                await renderFriendsTab(target, { showHeading });
+                            }
+                        }
+                    } catch (error) {
+                        showToast(readApiError(error), "error");
+                    } finally {
+                        control.disabled = false;
+                    }
+                }, { attrs: { "aria-label": `Удалить из друзей: ${name}` } });
 
-        if (
-            !Array.isArray(
-                friends
-            ) ||
-            !friends.length
-        ) {
-            list.append(
-                node("div", {
-                    className:
-                        "empty",
+                return node("div", { className: "list-item friend-row" }, [
+                    node("a", { className: "friend-profile", href: `#/user/${id}` }, [
+                        avatar,
+                        node("span", { className: "list-item-title", text: name }),
+                    ]),
+                    message,
+                    remove,
+                ]);
+            });
 
-                    text:
-                        "Здесь появятся люди, которых вы добавите в друзья из комментариев.",
-                })
-            );
+        list.replaceChildren(...(rows.length ? rows : [node("div", {
+            className: "empty",
+            text: "Здесь появятся люди, которых вы добавите в друзья из комментариев.",
+        })]));
+    } catch (error) {
+        list.replaceChildren(node("div", { className: "error-state", text: readApiError(error) }));
+    }
+}
+
+async function openFriendMessage(id, control) {
+    const userId = state.user?.id;
+    control.disabled = true;
+    try {
+        const profile = await api(`/api/v1/users/${id}`);
+        if (!control.isConnected || state.user?.id !== userId) {
+            return;
+        }
+        if (!profile.can_message) {
+            showToast("Пользователь ограничил сообщения.");
+        } else if (!profile.has_keys) {
+            showToast("Пользователь ещё не включил сообщения.");
         } else {
-            friends.forEach(
-                (friend) => {
-                    const id =
-                        Number(
-                            friend?.id
-                        );
-
-                    list.append(
-                        node(
-                            "div",
-                            {
-                                className:
-                                    "list-item",
-                            },
-                            [
-                                node(
-                                    "button",
-                                    {
-                                        type:
-                                            "button",
-
-                                        className:
-                                            "list-item-title",
-
-                                        text:
-                                            cleanText(
-                                                friend?.display_name ||
-                                                    `Пользователь #${id}`,
-                                                50
-                                            ),
-
-                                        on: {
-                                            click:
-                                                () =>
-                                                    openPublicProfile(
-                                                        id
-                                                    ),
-                                        },
-                                    }
-                                ),
-
-                                button(
-                                    "Удалить",
-                                    "subtle compact",
-                                    () =>
-                                        removeFriend(
-                                            id,
-                                            target
-                                        )
-                                ),
-                            ]
-                        )
-                    );
-                }
-            );
+            emit("compose", { user: profile });
         }
     } catch (error) {
-        list.replaceChildren(
-            node("div", {
-                className:
-                    "error-state",
-
-                text:
-                    readApiError(
-                        error
-                    ),
-            })
-        );
+        showToast(readApiError(error), "error");
+    } finally {
+        control.disabled = false;
     }
 }
 
-async function removeFriend(
-    id,
-    target
-) {
-    try {
-        await api(
-            `/api/v1/me/friends/${id}`,
-            {
-                method:
-                    "DELETE",
-            }
-        );
-
-        showToast(
-            "Пользователь удалён из друзей.",
-            "success"
-        );
-
-        renderFriendsTab(
-            target
-        );
-    } catch (error) {
-        showToast(
-            readApiError(error),
-            "error"
-        );
-    }
+async function fetchMovies(ids) {
+    return (await fetchMovieEntries(ids)).map(([, movie]) => movie);
 }
 
-async function fetchMovies(
-    ids
-) {
-    const list =
-        ids
-            .filter(isPositiveID)
-            .slice(0, 100);
-
+async function fetchMovieEntries(ids) {
+    const list = ids.filter(isPositiveID).slice(0, 100);
     const results = [];
 
-    for (
-        let start = 0;
-        start < list.length;
-        start += 5
-    ) {
-        const group =
-            await Promise.all(
-                list
-                    .slice(
-                        start,
-                        start + 5
-                    )
-                    .map(
-                        (id) =>
-                            api(
-                                `/api/v1/movies/${id}`,
-                                {
-                                    auth: false,
-                                }
-                            ).catch(
-                                () => null
-                            )
-                    )
-            );
-
-        results.push(
-            ...group.filter(Boolean)
-        );
+    for (let start = 0; start < list.length; start += 5) {
+        const group = list.slice(start, start + 5);
+        const movies = await Promise.all(group.map((id) =>
+            api(`/api/v1/movies/${id}`, { auth: false }).catch(() => null)
+        ));
+        group.forEach((id, index) => {
+            if (movies[index]) {
+                results.push([Number(id), movies[index]]);
+            }
+        });
     }
 
     return results;
@@ -5780,7 +5565,22 @@ function boot() {
         }
     });
 
-    $("#back-to-top")?.addEventListener("click", (event) => {
+    const backToTop = $("#back-to-top");
+    const footer = backToTop.closest("footer");
+    const updateBackToTop = () => {
+        const pageHeight = document.body.offsetHeight - footer.offsetHeight;
+        const hidden = pageHeight <= document.documentElement.clientHeight;
+        if (footer.hidden !== hidden) {
+            footer.hidden = hidden;
+        }
+    };
+    if (window.ResizeObserver) {
+        new window.ResizeObserver(updateBackToTop).observe(document.body);
+    }
+    window.addEventListener("resize", updateBackToTop);
+    updateBackToTop();
+
+    backToTop.addEventListener("click", (event) => {
         event.preventDefault();
         $(".brand")?.focus({ preventScroll: true });
         window.scrollTo({ top: 0, behavior: reducedMotion() ? "instant" : "smooth" });
@@ -5823,7 +5623,7 @@ function initFeatures() {
         CONFIG, state, api, ApiError, node, button, clear, $, setMain,
         showToast, readApiError, openModal, closeModal, createModalHeader,
         openConfirmModal, requireAuth, isSignedIn, cleanText, isPositiveID,
-        fetchMovies, posterElement, createMovieCard, createSkeletons,
+        fetchMovies, fetchMovieEntries, posterElement, createMovieCard, createSkeletons,
         readableType, formatNumber, mediaUrl, on, emit, navigate,
         createLogo, currentRoute, addFriend, renderFriendsTab, ext,
     });
@@ -5880,6 +5680,7 @@ if (typeof module === "object" && module.exports) {
         loadPlayer,
         renderFavoritesTab,
         renderMarksTab,
+        renderSearchResults,
         validateComment,
         validateSearchFilters,
         formatNumber,
