@@ -181,3 +181,177 @@ test("an emptied filtered page keeps neighboring pagination controls", () => {
     assert.equal(buttons[1].disabled, true);
     assert.match(document.querySelector("#pagination").textContent, /2 \/ 2/);
 });
+
+test("sparse catalog batches assemble a full visible page and cap requests at 50 films", async () => {
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        const page = Number(url.searchParams.get("page"));
+        const limit = Number(url.searchParams.get("limit"));
+        assert.ok(limit <= 50, `request limit ${limit} exceeds 50`);
+        const start = (page - 1) * limit + 1;
+        const docs = Array.from({ length: 50 }, (_, index) => {
+            const id = start + index;
+            return id % 2 === 0 ? { id, name: `Фильм ${id}` } : film(id);
+        });
+        return json(200, { data: { docs, total: 250, page, total_pages: 5 } });
+    });
+    app.state.filters.query = "catalog-pagination-sparse";
+    app.state.filters.limit = 50;
+    const select = document.querySelector(".page-size select");
+    select.value = "100";
+    const before = calls.length;
+    select.dispatchEvent(new window.Event("change"));
+    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 100);
+    const cards = [...document.querySelectorAll("#movie-grid .movie-card")];
+    assert.equal(cards[0].getAttribute("href"), "#/movie/1");
+    assert.equal(cards[cards.length - 1].getAttribute("href"), "#/movie/199");
+    assert.deepEqual(calls.slice(before).map(({ url }) => [
+        url.searchParams.get("page"),
+        url.searchParams.get("limit"),
+    ]), [
+        ["1", "50"], ["2", "50"], ["3", "50"], ["4", "50"], ["5", "50"],
+    ]);
+    assert.match(document.querySelector("#pagination").textContent, /1 \/ 2/);
+    const buttons = document.querySelectorAll("#pagination button");
+    assert.equal(buttons[0].disabled, true);
+    assert.equal(buttons[1].disabled, false);
+});
+
+test("forward and back navigation reuse cached batches with stable order", async () => {
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        const page = Number(url.searchParams.get("page"));
+        const limit = Number(url.searchParams.get("limit"));
+        assert.ok(limit <= 50, `request limit ${limit} exceeds 50`);
+        const start = (page - 1) * limit + 1;
+        const count = Math.min(limit, 150 - start + 1);
+        const docs = Array.from({ length: count }, (_, index) => film(start + index));
+        return json(200, { data: { docs, total: 150, page, total_pages: Math.ceil(150 / limit) } });
+    });
+    app.state.filters.query = "catalog-pagination-navigation";
+    app.state.filters.limit = 100;
+    const select = document.querySelector(".page-size select");
+    select.value = "50";
+    select.dispatchEvent(new window.Event("change"));
+    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 50);
+    assert.deepEqual(
+        [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href")),
+        [...Array(50)].map((_, index) => `#/movie/${index + 1}`)
+    );
+
+    document.querySelector("#pagination button:last-child").click();
+    await waitFor(() => document.querySelector("#pagination").textContent.includes("2 / 3"));
+    assert.deepEqual(
+        [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href")),
+        [...Array(50)].map((_, index) => `#/movie/${index + 51}`)
+    );
+
+    const callsAfterForward = calls.length;
+    document.querySelector("#pagination button:first-child").click();
+    await waitFor(() => document.querySelector("#pagination").textContent.includes("1 / 3"));
+    assert.equal(calls.length, callsAfterForward);
+    assert.deepEqual(
+        [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href")),
+        [...Array(50)].map((_, index) => `#/movie/${index + 1}`)
+    );
+});
+
+test("exactly 50 eligible movies produce one visible page and no phantom next page", async () => {
+    mockApi("GET /api/v1/movies/search", () => json(200, {
+        data: {
+            docs: Array.from({ length: 50 }, (_, index) => film(index + 1)),
+            total: 50,
+            page: 1,
+            total_pages: 1,
+        },
+    }));
+
+    app.state.filters.query = "catalog-exact-fifty";
+    app.state.filters.limit = 10;
+    const select = document.querySelector(".page-size select");
+    select.value = "50";
+    select.dispatchEvent(new window.Event("change"));
+
+    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 50);
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 50);
+
+    const nextButton = document.querySelector("#pagination button:last-child");
+    assert.ok(!nextButton || nextButton.disabled, "phantom next page remained enabled");
+});
+
+test("changing the search query resets the visible-page cache so stale results cannot overwrite current cards", async () => {
+    const oldQuery = "catalog-stale-old";
+    const newQuery = "catalog-stale-new";
+
+    let staleStarted = false;
+    mockApi("GET /api/v1/movies/search", () => {
+        if (!staleStarted) {
+            staleStarted = true;
+            return new Promise((resolve) => setTimeout(() => resolve(json(200, {
+                data: { docs: [film(901)], total: 1, page: 1, total_pages: 1 },
+            })), 80));
+        }
+
+        return json(200, {
+            data: { docs: [film(902)], total: 1, page: 1, total_pages: 1 },
+        });
+    });
+
+    function searchInput() {
+        return document.querySelector("input[type='search']")
+            || document.querySelector("input[placeholder*='Поиск']")
+            || document.querySelector("#catalog-search")
+            || document.querySelector(".catalog-search input")
+            || document.querySelector("input");
+    }
+
+    const input = searchInput();
+    assert.ok(input, "catalog search input was not found");
+
+    const callsBefore = calls.length;
+    input.value = oldQuery;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+    await waitFor(() => calls.length > callsBefore);
+    input.value = newQuery;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/902']"));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    assert.ok(document.querySelector("#movie-grid .movie-card[href='#/movie/902']"), "current cards were overwritten by stale results");
+    assert.equal(document.querySelector("#movie-grid .movie-card[href='#/movie/901']"), null);
+});
+
+test("an underfilled first API page pulls the next page into the same visible catalog page", async () => {
+    const query = "catalog-underfilled-second-page";
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        const page = Number(url.searchParams.get("page"));
+        const limit = Number(url.searchParams.get("limit"));
+        assert.equal(limit, 50);
+        const base = 7000 + (page - 1) * 10;
+        const docs = Array.from({ length: 10 }, (_, index) => film(base + index + 1));
+        return json(200, {
+            data: { docs, total: 20, page, total_pages: 2 },
+        });
+    });
+
+    app.state.filters.query = query;
+    app.state.filters.limit = 25;
+    const select = document.querySelector(".page-size select");
+    select.value = "50";
+    const callsBefore = calls.length;
+    select.dispatchEvent(new window.Event("change"));
+
+    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 20);
+    assert.deepEqual(
+        calls.slice(callsBefore).map(({ url }) => [
+            url.searchParams.get("page"),
+            url.searchParams.get("limit"),
+        ]),
+        [["1", "50"], ["2", "50"]]
+    );
+    assert.ok(calls.slice(callsBefore).every(({ url }) => url.searchParams.get("query") === query));
+    assert.deepEqual(
+        [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href")),
+        Array.from({ length: 20 }, (_, index) => `#/movie/${7001 + index}`)
+    );
+});
