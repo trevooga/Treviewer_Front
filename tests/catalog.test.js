@@ -210,6 +210,7 @@ test("sparse catalog batches assemble a full visible page and cap requests at 50
     ]), [
         ["1", "50"], ["2", "50"], ["3", "50"], ["4", "50"], ["5", "50"],
     ]);
+    assert.equal(document.querySelector("#result-count").textContent, "125 фильмов");
     assert.match(document.querySelector("#pagination").textContent, /1 \/ 2/);
     const buttons = document.querySelectorAll("#pagination button");
     assert.equal(buttons[0].disabled, true);
@@ -232,6 +233,7 @@ test("forward and back navigation reuse cached batches with stable order", async
     select.value = "50";
     select.dispatchEvent(new window.Event("change"));
     await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 50);
+    assert.equal(document.querySelector("#result-count").textContent, "На странице: 50");
     assert.deepEqual(
         [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href")),
         [...Array(50)].map((_, index) => `#/movie/${index + 1}`)
@@ -354,4 +356,47 @@ test("an underfilled first API page pulls the next page into the same visible ca
         [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href")),
         Array.from({ length: 20 }, (_, index) => `#/movie/${7001 + index}`)
     );
+});
+
+test("a dropped first card is refilled from the next API page without duplicates or phantom page", async () => {
+    const query = "catalog-poster-refill-unique";
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        const page = Number(url.searchParams.get("page"));
+        const limit = Number(url.searchParams.get("limit"));
+        assert.equal(limit, 50);
+        const start = (page - 1) * limit + 1;
+        const docs = Array.from({ length: Math.min(limit, 26 - start + 1) }, (_, index) => film(start + index));
+        return json(200, { data: { docs, total: 26, page, total_pages: Math.ceil(26 / limit) } });
+    });
+
+    app.state.filters.query = query;
+    app.state.filters.limit = 50;
+    app.state.filters.page = 1;
+    const select = document.querySelector(".page-size select");
+    select.value = "25";
+    select.dispatchEvent(new window.Event("change"));
+
+    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 25);
+    const firstCard = document.querySelector("#movie-grid .movie-card");
+    assert.equal(firstCard.getAttribute("href"), "#/movie/1");
+    const image = firstCard.querySelector("img");
+    assert.equal(image.getAttribute("src"), "https://img.example/1-preview.jpg");
+
+    image.dispatchEvent(new window.Event("error"));
+    assert.equal(image.getAttribute("src"), "https://img.example/1.jpg");
+    image.dispatchEvent(new window.Event("error"));
+
+    await waitFor(() =>
+        document.querySelectorAll("#movie-grid .movie-card").length === 25 &&
+        document.querySelector("#movie-grid .movie-card[href='#/movie/26']") &&
+        !document.querySelector("#movie-grid .movie-card[href='#/movie/1']")
+    );
+
+    const hrefs = [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href"));
+    assert.equal(new Set(hrefs).size, hrefs.length);
+    assert.deepEqual(hrefs, Array.from({ length: 25 }, (_, index) => `#/movie/${index + 2}`));
+
+    const nextButton = document.querySelector("#pagination button:last-child");
+    assert.ok(!nextButton || nextButton.disabled, "phantom next page remained enabled");
+    assert.equal(document.querySelector("#pagination").textContent.trim(), "");
 });

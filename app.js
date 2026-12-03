@@ -1932,6 +1932,38 @@ function catalogCacheFor(filters) {
     return state.catalogCache;
 }
 
+function refreshCatalogAfterPosterError(movie, grid, total) {
+    const cache = state.catalogCache;
+    const cacheKey = catalogCacheKey(state.filters);
+
+    if (!cache || cache.key !== cacheKey) {
+        if (!grid.querySelector(".movie-card") && !grid.querySelector(".empty")) {
+            grid.append(catalogEmptyState(total > 0));
+        }
+        return;
+    }
+
+    const index = cache.eligible.indexOf(movie);
+
+    if (index === -1) {
+        if (!grid.querySelector(".movie-card") && !grid.querySelector(".empty")) {
+            grid.append(catalogEmptyState(total > 0));
+        }
+        return;
+    }
+
+    cache.eligible.splice(index, 1);
+
+    const pageSize = state.filters.limit || CONFIG.pageSize;
+    const lastEligiblePage = Math.max(1, Math.ceil(cache.eligible.length / pageSize));
+
+    if (state.filters.page > lastEligiblePage) {
+        state.filters.page = lastEligiblePage;
+    }
+
+    searchMovies();
+}
+
 async function fetchCatalogPage(filters, signal) {
     const { page, limit } = filters;
     const cache = catalogCacheFor(filters);
@@ -1984,7 +2016,7 @@ async function fetchCatalogPage(filters, signal) {
 
     return {
         docs: cache.eligible.slice(visibleStart, visibleEnd),
-        total: cache.total !== null ? cache.total : cache.eligible.length,
+        total: cache.exhausted ? cache.eligible.length : null,
         page,
         total_pages: cache.exhausted
             ? Math.max(1, Math.ceil(cache.eligible.length / limit))
@@ -2179,9 +2211,7 @@ function renderSearchResults(
                         closeCatalogPreview();
                     }
                     card.remove();
-                    if (!grid.querySelector(".movie-card") && !grid.querySelector(".empty")) {
-                        grid.append(catalogEmptyState(total > 0));
-                    }
+                    refreshCatalogAfterPosterError(movie, grid, total);
                 },
             });
             if (isPositiveID(movie?.id)) {
@@ -2203,9 +2233,11 @@ function renderSearchResults(
 
     if (count) {
         count.textContent =
-            total
-                ? `${formatNumber(total)} ${pluralFilms(total)}`
-                : "Нет результатов";
+            result?.total === null || result?.total === undefined
+                ? `На странице: ${movies.length}`
+                : total > 0
+                    ? `${formatNumber(total)} ${pluralFilms(total)}`
+                    : "Нет результатов";
     }
 
     const page =
