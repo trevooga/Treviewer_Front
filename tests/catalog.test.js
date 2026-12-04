@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { app, document, window, calls, json, mockApi, waitFor } = require("./setup");
+const { app, document, window, calls, json, mockApi, resetApi, flush, waitFor } = require("./setup");
 
 function film(id, extra = {}) {
     return {
@@ -180,4 +180,281 @@ test("an emptied filtered page keeps neighboring pagination controls", () => {
     assert.equal(buttons[0].disabled, false);
     assert.equal(buttons[1].disabled, true);
     assert.match(document.querySelector("#pagination").textContent, /2 \/ 2/);
+});
+
+/* ---------- Подборки по жанрам ---------- */
+
+const COLLECTION_GENRES = [
+    "аниме", "биография", "боевик", "вестерн", "военный", "детектив", "детский",
+    "документальный", "драма", "история", "комедия", "концерт", "короткометражка",
+    "криминал", "мелодрама", "музыка", "мультфильм", "мюзикл", "приключения",
+    "реальное ТВ", "семейный", "спорт", "триллер", "ужасы", "фантастика", "фэнтези",
+];
+
+function searchRequests() {
+    return calls.filter(({ key }) => key === "GET /api/v1/movies/search");
+}
+
+function collectionRequests() {
+    return searchRequests().filter(({ url }) =>
+        url.searchParams.get("collection") === "true" ||
+        url.searchParams.get("mode") === "collection"
+    );
+}
+
+async function openCollections() {
+    if (window.location.hash !== "#/collections") {
+        window.location.hash = "#/collections";
+    } else {
+        window.dispatchEvent(new window.Event("hashchange"));
+    }
+
+    return waitFor(() => document.querySelector("#collections-grid"));
+}
+
+function genreButton(genre) {
+    return [...document.querySelectorAll("#collections-grid .collection-genre")]
+        .find((tile) => tile.dataset.genre === genre);
+}
+
+function collectionResponse(docs, extra = {}) {
+    return json(200, {
+        data: { docs, total: docs.length, page: 1, total_pages: 1, ...extra },
+    });
+}
+
+test("the collections tab sits beside the brand and renders all 26 genres lazily", async () => {
+    resetApi();
+    await openCollections();
+
+    const nav = document.querySelector(".desktop-nav");
+    const link = document.querySelector("#nav-collections");
+
+    assert.ok(nav);
+    assert.equal(document.querySelector(".brand").nextElementSibling, nav);
+    assert.equal(nav.firstElementChild, link);
+    assert.equal(link.getAttribute("href"), "#/collections");
+    assert.match(link.textContent, /Подборки/);
+    assert.ok(link.classList.contains("active"));
+    assert.equal(link.getAttribute("aria-current"), "page");
+
+    const tiles = [...document.querySelectorAll("#collections-grid .collection-genre")];
+
+    assert.equal(tiles.length, 26);
+    assert.deepEqual(tiles.map((tile) => tile.dataset.genre), COLLECTION_GENRES);
+    assert.deepEqual(tiles.map((tile) => tile.textContent.trim()), COLLECTION_GENRES);
+    assert.equal(new Set(tiles.map((tile) => tile.dataset.genreSlug)).size, 26);
+    assert.equal(new Set(tiles.map((tile) => tile.dataset.accent)).size, 26);
+    assert.equal(document.querySelectorAll("#collections-grid img").length, 0);
+    assert.equal(searchRequests().length, 0);
+
+    tiles[0].dispatchEvent(new window.Event("mouseenter"));
+    tiles[0].focus();
+
+    assert.equal(searchRequests().length, 0);
+    assert.equal(collectionRequests().length, 0);
+    assert.equal(document.querySelectorAll("#collections-grid img").length, 0);
+    assert.ok(tiles[0].classList.contains("is-hovered"));
+
+    tiles[0].dispatchEvent(new window.Event("mouseleave"));
+    tiles[0].blur();
+});
+
+test("opening a genre requests only that genre with the 1990/rating filters and keeps order", async () => {
+    resetApi();
+    await openCollections();
+
+    const requests = [];
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        requests.push(url);
+        return collectionResponse([
+            film(502, { year: 2005, rating: { kp: 9.1 } }),
+            film(501, { year: 1999, rating: { kp: 8.4 } }),
+        ]);
+    });
+
+    const drama = genreButton("драма");
+    assert.ok(drama);
+    drama.click();
+
+    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 2);
+
+    assert.equal(searchRequests().length, 1);
+    assert.equal(collectionRequests().length, 1);
+
+    const params = requests[0].searchParams;
+    assert.equal(params.get("genre"), "драма");
+    assert.equal(params.get("year_from"), "1990");
+    assert.equal(params.get("sort"), "rating_desc");
+    assert.equal(params.get("page"), "1");
+    assert.equal(params.get("limit"), "100");
+    assert.equal(params.get("collection"), "true");
+    assert.equal(params.get("mode"), "collection");
+
+    const route = app.currentRoute();
+    assert.equal(route.kind, "collection");
+    assert.equal(route.genre, "драма");
+    assert.equal(document.querySelector("#movie-grid").dataset.genre, "драма");
+    assert.equal(document.querySelector("#collection-title").textContent, "Подборка: драма");
+    assert.match(document.querySelector("#result-count").textContent, /2 фильма/);
+    assert.deepEqual(
+        [...document.querySelectorAll("#movie-grid .movie-card")].map((card) => card.getAttribute("href")),
+        ["#/movie/502", "#/movie/501"]
+    );
+});
+
+test("a genre view shows the Russian loading state until its response arrives", async () => {
+    resetApi();
+    await openCollections();
+
+    let finish;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    mockApi("GET /api/v1/movies/search", () => pending);
+
+    genreButton("комедия").click();
+
+    await waitFor(() => {
+        const count = document.querySelector("#result-count");
+        return count?.textContent === "Загрузка…" && collectionRequests().length === 1;
+    });
+
+    assert.equal(document.querySelectorAll("#movie-grid .skeleton").length, 10);
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+
+    finish(collectionResponse([film(601, { year: 2001 })]));
+    await waitFor(() => document.querySelector("#movie-grid .movie-card"));
+});
+
+test("an empty genre shows the Russian empty state without padding the results", async () => {
+    resetApi();
+    await openCollections();
+
+    mockApi("GET /api/v1/movies/search", () => collectionResponse([]));
+
+    genreButton("фэнтези").click();
+
+    await waitFor(() => /В этой подборке пока нет фильмов/.test(
+        document.querySelector("#movie-grid")?.textContent || ""
+    ));
+
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+    assert.equal(document.querySelector("#result-count").textContent, "Нет фильмов");
+});
+
+test("a genre error is shown in Russian and the collection can be retried", async () => {
+    resetApi();
+    await openCollections();
+
+    let attempt = 0;
+    mockApi("GET /api/v1/movies/search", () => {
+        attempt += 1;
+        if (attempt === 1) {
+            return json(500, { error: { message: "Кинопоиск недоступен" } });
+        }
+        return collectionResponse([film(701, { year: 2010 })]);
+    });
+
+    genreButton("ужасы").click();
+
+    const error = await waitFor(() => document.querySelector("#movie-grid .error-state"));
+    assert.match(error.textContent, /Кинопоиск недоступен/);
+    assert.equal(document.querySelector("#result-count").textContent, "Ошибка загрузки");
+
+    const retry = document.querySelector("#movie-grid .error-state + .button");
+    assert.equal(retry.textContent, "Попробовать снова");
+    retry.click();
+
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/701']"));
+    assert.equal(attempt, 2);
+    assert.equal(collectionRequests().length, 2);
+});
+
+test("a late genre response cannot replace a different genre", async () => {
+    resetApi();
+    await openCollections();
+
+    const pending = new Map();
+    mockApi("GET /api/v1/movies/search", ({ url }) => new Promise((resolve) => {
+        pending.set(url.searchParams.get("genre"), resolve);
+    }));
+
+    genreButton("драма").click();
+    await waitFor(() => pending.has("драма") && document.querySelector("#movie-grid[data-genre='драма']"));
+
+    window.location.hash = app.collectionHash("комедия");
+    await waitFor(() => pending.has("комедия") && document.querySelector("#movie-grid[data-genre='комедия']"));
+
+    pending.get("драма")(collectionResponse([film(801, { year: 2000 })]));
+    await flush(20);
+
+    assert.equal(app.currentRoute().genre, "комедия");
+    assert.equal(document.querySelector("#movie-grid").dataset.genre, "комедия");
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+
+    pending.get("комедия")(collectionResponse([film(802, { year: 2002 })]));
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/802']"));
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 1);
+});
+
+test("a late genre response cannot replace the collections grid", async () => {
+    resetApi();
+    await openCollections();
+
+    let finish;
+    mockApi("GET /api/v1/movies/search", () => new Promise((resolve) => { finish = resolve; }));
+
+    genreButton("драма").click();
+    await waitFor(() => typeof finish === "function" && document.querySelector("#movie-grid[data-genre='драма']"));
+
+    window.location.hash = "#/collections";
+    await waitFor(() => document.querySelector("#collections-grid"));
+
+    finish(collectionResponse([film(901, { year: 2003 })]));
+    await flush(20);
+
+    assert.equal(app.currentRoute().kind, "collections");
+    assert.ok(document.querySelector("#collections-grid"));
+    assert.equal(document.querySelector("#movie-grid"), null);
+    assert.equal(document.querySelectorAll(".collection-genre").length, 26);
+});
+
+test("the back link returns to the genre grid without another collection request", async () => {
+    resetApi();
+    await openCollections();
+
+    mockApi("GET /api/v1/movies/search", () => collectionResponse([film(1001, { year: 2004 })]));
+
+    genreButton("боевик").click();
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/1001']"));
+
+    const requestsBeforeBack = collectionRequests().length;
+    document.querySelector(".collection-back").click();
+
+    await waitFor(() => document.querySelector("#collections-grid"));
+    assert.equal(app.currentRoute().kind, "collections");
+    assert.equal(collectionRequests().length, requestsBeforeBack);
+    assert.equal(document.querySelectorAll(".collection-genre").length, 26);
+});
+
+test("an unsupported genre shows a Russian error without fetching films", async () => {
+    resetApi();
+
+    window.location.hash = "#/collections/неизвестный";
+    const error = await waitFor(() => document.querySelector(".collection-page .error-state"));
+
+    assert.match(error.textContent, /Жанр «неизвестный» не найден/);
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+    assert.equal(searchRequests().length, 0);
+});
+
+test("collection results keep provider order and are capped at 100 unique films", () => {
+    const docs = Array.from({ length: 104 }, (_, index) => film(index + 1));
+    docs.splice(3, 0, film(1));
+
+    const movies = app.normalizeCollectionMovies({ docs });
+
+    assert.equal(movies.length, app.COLLECTION_LIMIT);
+    assert.equal(new Set(movies.map((movie) => movie.id)).size, 100);
+    assert.deepEqual(movies.slice(0, 4).map((movie) => movie.id), [1, 2, 3, 4]);
+    assert.equal(movies[movies.length - 1].id, 100);
 });

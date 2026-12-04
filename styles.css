@@ -87,7 +87,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   top: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 1.5rem;
   min-height: var(--header-height);
@@ -858,6 +858,330 @@ body::before {
   .composer { flex-wrap: wrap; }
   .composer textarea { flex-basis: 100%; }
   .composer .counter { margin-left: auto; }
+}
+
+/* ---------- Подборки по жанрам ---------- */
+
+.collections-page,
+.collection-page {
+  position: relative;
+  padding-top: clamp(1.35rem, 3.4vw, 2.75rem);
+}
+
+.collections-page h1,
+.collection-heading h1 {
+  max-width: 20ch;
+  margin-bottom: .65rem;
+}
+
+.collection-intro {
+  max-width: 62ch;
+  margin-bottom: .5rem;
+  font-size: clamp(.94rem, 1.2vw, 1.05rem);
+}
+
+/* Каждая плитка получает собственный оттенок и форму из JS,
+   здесь — общая анатомия, слои и крупные анимации. */
+.genre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: clamp(14px, 1.8vw, 22px);
+  margin-top: clamp(1.25rem, 2.5vw, 1.9rem);
+}
+
+.genre-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--genre-radius, var(--radius));
+  color: #fff;
+  background: var(--surface-strong);
+  text-align: left;
+  transform-origin: center;
+  transition:
+    transform .46s var(--spring),
+    box-shadow .4s var(--ease),
+    border-color .3s var(--ease);
+}
+
+.genre-card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -32%;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 32% 30%, hsl(var(--genre-hue, 210) 92% 76% / .52), transparent 44%),
+    radial-gradient(circle at 70% 70%, color-mix(in srgb, var(--genre-secondary, hsl(240 70% 46%)) 42%, transparent), transparent 48%);
+  opacity: .68;
+  transform: scale(.72) rotate(-8deg);
+  transition: transform .72s var(--spring), opacity .48s var(--ease);
+}
+
+.genre-card::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 26%,
+    rgb(255 255 255 / .3) 48%,
+    transparent 68%
+  );
+  translate: -130% 0;
+  transition: translate .8s var(--ease);
+}
+
+.genre-card-inner,
+.genre-card-title {
+  position: relative;
+  z-index: 2;
+}
+
+.genre-card-title {
+  display: block;
+  max-width: 13ch;
+  text-wrap: balance;
+  text-shadow: 0 2px 18px rgb(0 0 0 / .55);
+}
+
+.genre-card-mark {
+  position: absolute;
+  z-index: 2;
+  top: clamp(1rem, 1.8vw, 1.35rem);
+  right: clamp(1rem, 1.8vw, 1.35rem);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgb(255 255 255 / .62);
+  border-radius: 50%;
+  background: rgb(0 0 0 / .14);
+  opacity: .78;
+  transition:
+    transform .5s var(--spring),
+    background-color .3s var(--ease),
+    opacity .3s var(--ease);
+}
+
+.genre-card-mark::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: translate(-1px, 1px) rotate(45deg);
+}
+
+.genre-card:is(:hover, :focus-visible)::before {
+  opacity: 1;
+  transform: scale(1.35) rotate(12deg);
+}
+
+.genre-card:is(:hover, :focus-visible)::after {
+  translate: 130% 0;
+}
+
+.genre-card:is(:hover, :focus-visible) .genre-card-mark {
+  opacity: 1;
+  transform: scale(1.14) rotate(-8deg);
+  background: rgb(255 255 255 / .22);
+}
+
+.genre-card:active {
+  transform: scale(.975);
+}
+
+.genre-card:focus-visible {
+  outline: 3px solid var(--accent-strong);
+  outline-offset: 4px;
+}
+
+/* Небольшие индивидуальные акценты для характера жанра.
+   Цвет и форма уже уникальны; эти правила добавляют фактуру. */
+.genre-card[data-genre-slug="anime"]::before {
+  background:
+    radial-gradient(circle at 24% 24%, hsl(var(--genre-hue) 100% 82% / .62), transparent 38%),
+    repeating-linear-gradient(115deg, hsl(var(--genre-hue) 90% 70% / .22) 0 8px, transparent 8px 22px);
+}
+.genre-card[data-genre-slug="western"]::before {
+  background: repeating-linear-gradient(0deg, hsl(var(--genre-hue) 78% 70% / .24) 0 2px, transparent 2px 15px);
+}
+.genre-card[data-genre-slug="horror"]::before {
+  background:
+    radial-gradient(circle at 68% 34%, hsl(var(--genre-hue) 88% 64% / .55), transparent 30%),
+    conic-gradient(from 210deg at 50% 50%, transparent, hsl(var(--genre-hue) 70% 20% / .4), transparent 42%);
+}
+.genre-card[data-genre-slug="sci-fi"]::before {
+  background:
+    radial-gradient(circle at 30% 32%, color-mix(in srgb, var(--genre-accent, #9ad8ff) 55%, transparent), transparent 34%),
+    repeating-linear-gradient(90deg, transparent 0 17px, hsl(var(--genre-hue) 92% 76% / .18) 17px 18px);
+}
+.genre-card[data-genre-slug="musical"]::before,
+.genre-card[data-genre-slug="music"]::before,
+.genre-card[data-genre-slug="concert"]::before {
+  background:
+    radial-gradient(circle at 28% 26%, hsl(var(--genre-hue) 96% 76% / .6), transparent 34%),
+    repeating-radial-gradient(circle at 58% 76%, transparent 0 12px, hsl(var(--genre-hue) 88% 70% / .2) 12px 15px);
+}
+.genre-card[data-genre-slug="sport"]::before {
+  background: repeating-linear-gradient(135deg, hsl(var(--genre-hue) 90% 70% / .3) 0 9px, transparent 9px 20px);
+}
+.genre-card[data-genre-slug="documentary"]::before,
+.genre-card[data-genre-slug="biography"]::before,
+.genre-card[data-genre-slug="history"]::before {
+  background:
+    linear-gradient(160deg, hsl(var(--genre-hue) 70% 74% / .5), transparent 52%),
+    repeating-linear-gradient(0deg, transparent 0 11px, hsl(var(--genre-hue) 60% 86% / .14) 11px 12px);
+}
+.genre-card[data-genre-slug="cartoon"]::before,
+.genre-card[data-genre-slug="kids"]::before,
+.genre-card[data-genre-slug="family"]::before {
+  background:
+    radial-gradient(circle at 22% 30%, hsl(var(--genre-hue) 96% 80% / .6), transparent 27%),
+    radial-gradient(circle at 74% 64%, hsl(var(--genre-hue) 92% 72% / .42), transparent 30%);
+}
+
+/* Фоновая анимация открытой подборки. */
+.collection-ambient {
+  position: fixed;
+  inset: -18%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .9;
+  filter: blur(2px) saturate(1.08);
+  transform-origin: center;
+  animation: collection-ambient-drift 24s ease-in-out infinite alternate;
+}
+
+.collection-ambient::before,
+.collection-ambient::after {
+  content: "";
+  position: absolute;
+  inset: 8% 4%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: .34;
+  background: radial-gradient(circle at 50% 50%, hsl(var(--genre-hue, 240) 80% 68% / .2), transparent 62%);
+  animation: collection-ambient-pulse 18s ease-in-out infinite alternate;
+}
+
+.collection-ambient::after {
+  inset: 2% 18%;
+  opacity: .26;
+  animation-delay: -7s;
+  animation-duration: 23s;
+}
+
+@keyframes collection-ambient-drift {
+  from { transform: translate3d(-3%, -2%, 0) scale(1.04) rotate(0deg); }
+  to { transform: translate3d(3%, 2%, 0) scale(1.12) rotate(2deg); }
+}
+
+@keyframes collection-ambient-pulse {
+  from { transform: scale(.92); opacity: .22; }
+  to { transform: scale(1.12); opacity: .4; }
+}
+
+.collection-back {
+  position: relative;
+  z-index: 2;
+  margin-bottom: clamp(1rem, 2.4vw, 1.6rem);
+}
+
+.collection-heading {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: .5rem 1.5rem;
+  padding-bottom: clamp(.9rem, 2vw, 1.35rem);
+  border-bottom: 1px solid var(--line);
+}
+
+.collection-heading .eyebrow {
+  margin-bottom: .45rem;
+}
+
+.collection-heading h1 {
+  margin: 0;
+  font-size: clamp(2rem, 4.6vw, 4.1rem);
+  font-weight: 370;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+
+.collection-results {
+  position: relative;
+  z-index: 1;
+  margin-top: clamp(1rem, 2vw, 1.5rem);
+}
+
+.collection-results-head {
+  min-height: 42px;
+  margin-bottom: .35rem;
+  color: var(--muted);
+}
+
+.collection-results-head #result-count {
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.collection-movies {
+  margin-top: clamp(.85rem, 1.8vw, 1.35rem);
+}
+
+.collection-movies .movie-card {
+  animation-duration: .62s;
+}
+
+.collection-page .error-state + .button {
+  display: flex;
+  width: max-content;
+  margin: .85rem auto 0;
+}
+
+@media (max-width: 640px) {
+  .collections-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .genre-card {
+    min-height: 116px !important;
+    padding: 16px !important;
+  }
+
+  .genre-card-mark {
+    width: 29px;
+    height: 29px;
+  }
+
+  .collection-heading {
+    align-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .genre-card::before,
+  .genre-card::after,
+  .genre-card-mark,
+  .collection-ambient,
+  .collection-ambient::before,
+  .collection-ambient::after {
+    animation: none;
+    transition: none;
+  }
+
+  .genre-card::before { transform: none; }
+  .genre-card::after { translate: -130% 0; }
 }
 
 /* ---------- Производительность ---------- */
