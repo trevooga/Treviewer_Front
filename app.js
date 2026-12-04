@@ -175,6 +175,8 @@ const state = {
 
     favorites: new Set(),
 
+    catalogCache: null,
+
     marks: new Map(),
 
     searchAbort: null,
@@ -2177,6 +2179,7 @@ function renderCollection(rawGenre) {
  */
 async function renderCatalog(filtersOpen = false) {
     closeCatalogPreview();
+    state.catalogCache = null;
     /*
      * Если от предыдущего каталога остался debounce,
      * он больше не должен запускать старый поиск.
@@ -2517,28 +2520,133 @@ async function searchMovies(force = false) {
     }
 }
 
-// The API accepts up to 50 films per request. A 100-film page spans two API pages.
+// The API accepts up to 50 films per request. Visible catalog pages are
+// assembled incrementally from sequential 50-film batches in the order the
+// provider returns them. Raw API totals are never exposed as an exact page count.
+const API_SEARCH_BATCH_SIZE = 50;
+
+function catalogCacheKey(filters) {
+    return JSON.stringify([
+        filters.query,
+        filters.yearFrom,
+        filters.yearTo,
+        filters.ratingFrom,
+        filters.ratingTo,
+        filters.type,
+        filters.sort,
+        (filters.genre || []).slice().sort(),
+        (filters.country || []).slice().sort(),
+        filters.limit,
+    ]);
+}
+
+function catalogCacheFor(filters) {
+    const key = catalogCacheKey(filters);
+
+    if (!state.catalogCache || state.catalogCache.key !== key) {
+        state.catalogCache = {
+            key,
+            eligible: [],
+            nextApiPage: 1,
+            exhausted: false,
+            total: null,
+        };
+    }
+
+    return state.catalogCache;
+}
+
+function refreshCatalogAfterPosterError(movie, grid, total) {
+    const cache = state.catalogCache;
+    const cacheKey = catalogCacheKey(state.filters);
+
+    if (!cache || cache.key !== cacheKey) {
+        if (!grid.querySelector(".movie-card") && !grid.querySelector(".empty")) {
+            grid.append(catalogEmptyState(total > 0));
+        }
+        return;
+    }
+
+    const index = cache.eligible.indexOf(movie);
+
+    if (index === -1) {
+        if (!grid.querySelector(".movie-card") && !grid.querySelector(".empty")) {
+            grid.append(catalogEmptyState(total > 0));
+        }
+        return;
+    }
+
+    cache.eligible.splice(index, 1);
+
+    const pageSize = state.filters.limit || CONFIG.pageSize;
+    const lastEligiblePage = Math.max(1, Math.ceil(cache.eligible.length / pageSize));
+
+    if (state.filters.page > lastEligiblePage) {
+        state.filters.page = lastEligiblePage;
+    }
+
+    searchMovies();
+}
+
 async function fetchCatalogPage(filters, signal) {
     const { page, limit } = filters;
+    const cache = catalogCacheFor(filters);
+
     const params = buildSearchParams(filters);
-    const fetchPage = () => api(`/api/v1/movies/search?${params}`, { signal, auth: false });
-    if (limit <= 50) {
-        return fetchPage();
+    const visibleStart = (page - 1) * limit;
+    const visibleEnd = page * limit;
+
+    // One extra eligible movie tells us whether a next visible page exists.
+    const needed = visibleEnd + 1;
+
+    while (!cache.exhausted && cache.eligible.length < needed) {
+        params.set("limit", String(API_SEARCH_BATCH_SIZE));
+        params.set("page", String(cache.nextApiPage));
+
+        const batch = await api(
+            `/api/v1/movies/search?${params}`,
+            { signal, auth: false }
+        );
+
+        if (signal.aborted) {
+            throw new Error("Aborted");
+        }
+
+        const docs = Array.isArray(batch?.docs) ? batch.docs : [];
+
+        for (const movie of docs) {
+            if (isCompleteCatalogMovie(movie)) {
+                cache.eligible.push(movie);
+            }
+        }
+
+        if (cache.total === null) {
+            cache.total = Number(batch?.total) || 0;
+        }
+
+        const batchPage = Number(batch?.page) || cache.nextApiPage;
+        const batchTotalPages = Number(batch?.total_pages);
+        const likelyExhausted =
+            batchTotalPages > 0
+                ? batchPage >= batchTotalPages
+                : docs.length < API_SEARCH_BATCH_SIZE;
+
+        if (likelyExhausted) {
+            cache.exhausted = true;
+        } else {
+            cache.nextApiPage += 1;
+        }
     }
 
-    const firstPage = page * 2 - 1;
-    params.set("limit", "50");
-    params.set("page", String(firstPage));
-    const first = await fetchPage();
-    let docs = first.docs || [];
-
-    if (firstPage < Number(first.total_pages)) {
-        params.set("page", String(firstPage + 1));
-        const second = await fetchPage();
-        docs = docs.concat(second.docs || []);
-    }
-
-    return { ...first, docs, page, total_pages: Math.ceil(Number(first.total_pages) / 2) };
+    return {
+        docs: cache.eligible.slice(visibleStart, visibleEnd),
+        total: cache.exhausted ? cache.eligible.length : null,
+        page,
+        total_pages: cache.exhausted
+            ? Math.max(1, Math.ceil(cache.eligible.length / limit))
+            : null,
+        hasNext: cache.eligible.length > visibleEnd,
+    };
 }
 
 function closeCatalogPreview(restoreFocus = false) {
@@ -2727,9 +2835,7 @@ function renderSearchResults(
                         closeCatalogPreview();
                     }
                     card.remove();
-                    if (!grid.querySelector(".movie-card") && !grid.querySelector(".empty")) {
-                        grid.append(catalogEmptyState(total > 0));
-                    }
+                    refreshCatalogAfterPosterError(movie, grid, total);
                 },
             });
             if (isPositiveID(movie?.id)) {
@@ -2751,24 +2857,35 @@ function renderSearchResults(
 
     if (count) {
         count.textContent =
-            total
-                ? `${formatNumber(total)} ${pluralFilms(total)}`
-                : "Нет результатов";
+            result?.total === null || result?.total === undefined
+                ? `На странице: ${movies.length}`
+                : total > 0
+                    ? `${formatNumber(total)} ${pluralFilms(total)}`
+                    : "Нет результатов";
     }
 
-    renderPagination(
+    const page =
         Number(result?.page) ||
-            state.filters.page,
+        state.filters.page;
 
-        Number(
-            result?.total_pages
-        ) || 1
-    );
+    const rawPages =
+        result?.total_pages;
+
+    const pages =
+        rawPages === null ||
+        rawPages === undefined
+            ? null
+            : Number(rawPages);
+
+    renderPagination(page, pages, {
+        hasNext: result?.hasNext !== false,
+    });
 }
 
 function renderPagination(
     page,
-    pages
+    pages,
+    { hasNext = true } = {}
 ) {
     const target =
         $("#pagination");
@@ -2779,9 +2896,19 @@ function renderPagination(
 
     clear(target);
 
-    if (pages <= 1) {
+    if (
+        pages !== null &&
+        (!Number.isFinite(pages) || pages <= 1)
+    ) {
         return;
     }
+
+    const showPageCount =
+        Number.isFinite(pages) && pages > 1;
+
+    const nextDisabled =
+        !hasNext ||
+        (showPageCount && page >= pages);
 
     target.append(
         button(
@@ -2804,14 +2931,16 @@ function renderPagination(
 
         node("span", {
             text:
-                `${page} / ${pages}`,
+                showPageCount
+                    ? `${page} / ${pages}`
+                    : `${page}`,
         }),
 
         button(
             "Вперёд →",
             "subtle compact",
             () => {
-                if (page < pages) {
+                if (!nextDisabled) {
                     state.filters.page =
                         page + 1;
 
@@ -2821,7 +2950,7 @@ function renderPagination(
             },
             {
                 disabled:
-                    page >= pages,
+                    nextDisabled,
             }
         )
     );
