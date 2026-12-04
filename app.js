@@ -9,6 +9,8 @@ const MAX_QUERY_LENGTH = 120;
 const MAX_CHIP_LENGTH = 48;
 const MAX_COMMENT_LENGTH = 300;
 const CATALOG_PAGE_SIZES = [25, 50, 100];
+const COLLECTION_LIMIT = 100;
+const COLLECTION_MIN_YEAR = 1990;
 
 // Сессия живёт в HttpOnly-куке. Здесь кэшируется только имя для шапки, пока /me не ответит.
 const USER_CACHE_KEY = "treviewer.user";
@@ -84,6 +86,52 @@ function normalizeFilterOptions(values) {
 
 const CONFIG = validateConfig(rawConfig);
 
+/*
+ * Подборки используют тот же список жанров, что и фильтры каталога.
+ * Порядок и подписи должны совпадать с config.js.
+ */
+const COLLECTION_GENRES = Object.freeze(
+    CONFIG.filterOptions.genres.length
+        ? [...CONFIG.filterOptions.genres]
+        : [
+              "аниме", "биография", "боевик", "вестерн", "военный", "детектив", "детский",
+              "документальный", "драма", "история", "комедия", "концерт", "короткометражка",
+              "криминал", "мелодрама", "музыка", "мультфильм", "мюзикл", "приключения",
+              "реальное ТВ", "семейный", "спорт", "триллер", "ужасы", "фантастика", "фэнтези",
+          ]
+);
+
+const COLLECTION_GENRE_SET = new Set(COLLECTION_GENRES);
+
+const GENRE_SLUGS = Object.freeze({
+    "аниме": "anime",
+    "биография": "biography",
+    "боевик": "action",
+    "вестерн": "western",
+    "военный": "war",
+    "детектив": "detective",
+    "детский": "kids",
+    "документальный": "documentary",
+    "драма": "drama",
+    "история": "history",
+    "комедия": "comedy",
+    "концерт": "concert",
+    "короткометражка": "short",
+    "криминал": "crime",
+    "мелодрама": "romance",
+    "музыка": "music",
+    "мультфильм": "cartoon",
+    "мюзикл": "musical",
+    "приключения": "adventure",
+    "реальное ТВ": "reality-tv",
+    "семейный": "family",
+    "спорт": "sport",
+    "триллер": "thriller",
+    "ужасы": "horror",
+    "фантастика": "sci-fi",
+    "фэнтези": "fantasy",
+});
+
 const $ = (selector, root = document) =>
     root.querySelector(selector);
 
@@ -134,6 +182,14 @@ const state = {
     searchAbort: null,
 
     searchTimer: null,
+
+    /*
+     * Запрос подборки живёт отдельно от каталога: при переходе
+     * между жанрами и на сетку жанров отменяем только его.
+     */
+    collectionAbort: null,
+
+    collectionRequestId: 0,
 
     /*
      * Каждому поиску присваивается собственный ID.
@@ -780,11 +836,15 @@ function renderHeader() {
             const active = userLink
                 ? Boolean(state.user && route === "user" && id === state.user.id)
                 : link.dataset.nav === route ||
+                    (route === "collection" && link.dataset.nav === "collections") ||
                     (route === "profile" && link.dataset.nav === "favorites") ||
                     (route === "movie" && link.dataset.nav === "catalog");
             link.classList.toggle("active", active);
             if (active) {
-                link.setAttribute("aria-current", link.dataset.nav === route ? "page" : "location");
+                const currentPage =
+                    link.dataset.nav === route ||
+                    (route === "collection" && link.dataset.nav === "collections");
+                link.setAttribute("aria-current", currentPage ? "page" : "location");
             } else {
                 link.removeAttribute("aria-current");
             }
@@ -824,11 +884,17 @@ const ID_ROUTES = [
     [/^#\/messages\/(\d+)$/, "messages"],
 ];
 
+const COLLECTION_ROUTES = [
+    /^#\/collections\/([^/?#]+)\/?$/,
+    /^#\/collection\/([^/?#]+)\/?$/,
+];
+
 const STATIC_ROUTES = {
     "#/favorites": "favorites",
     "#/friends": "friends",
     "#/profile": "profile",
     "#/messages": "messages",
+    "#/collections": "collections",
 };
 
 function currentRoute() {
@@ -836,6 +902,33 @@ function currentRoute() {
         decodeURIComponent(
             location.hash || "#/"
         );
+
+    for (const pattern of COLLECTION_ROUTES) {
+        const match = pattern.exec(hash);
+
+        if (match) {
+            const value = cleanText(match[1], MAX_CHIP_LENGTH);
+            const genre =
+                COLLECTION_GENRES.find(
+                    (item) => GENRE_SLUGS[item] === value.toLowerCase()
+                ) || value;
+
+            return { kind: "collection", genre };
+        }
+    }
+
+    if (hash.startsWith("#/collections?")) {
+        const params = new URLSearchParams(hash.slice(hash.indexOf("?") + 1));
+        const value = cleanText(params.get("genre") || "", MAX_CHIP_LENGTH);
+        const genre =
+            COLLECTION_GENRES.find(
+                (item) => GENRE_SLUGS[item] === value.toLowerCase()
+            ) || value;
+
+        if (genre) {
+            return { kind: "collection", genre };
+        }
+    }
 
     for (const [pattern, kind] of ID_ROUTES) {
         const match = pattern.exec(hash);
@@ -855,9 +948,14 @@ const ROUTE_TITLES = {
     profile: "Профиль — treviewer",
     user: "Профиль — treviewer",
     messages: "Сообщения — treviewer",
+    collections: "Подборки — treviewer",
 };
 
 function titleForRoute(route) {
+    if (route.kind === "collection") {
+        return `Подборка «${cleanText(route.genre, MAX_CHIP_LENGTH)}» — treviewer`;
+    }
+
     return ROUTE_TITLES[route.kind] || "treviewer";
 }
 
@@ -881,7 +979,24 @@ async function navigate() {
         state.searchTimer = null;
     }
 
+    /*
+     * Поздний ответ подборки не должен перерисовать другой
+     * жанр или сетку жанров. Запрос текущего жанра отменит
+     * сам renderCollection().
+     */
+    if (route.kind !== "collection") {
+        cancelCollectionRequest();
+    }
+
     renderHeader();
+
+    if (route.kind === "collections") {
+        return renderCollections();
+    }
+
+    if (route.kind === "collection") {
+        return renderCollection(route.genre);
+    }
 
     if (route.kind === "movie") {
         return renderMovie(route.id);
@@ -1537,6 +1652,515 @@ function resetFilters() {
         genre: [],
         country: [],
     };
+}
+
+// ---------- Подборки по жанрам ----------
+
+function genreSlug(genre, index = 0) {
+    return GENRE_SLUGS[genre] || `genre-${index}`;
+}
+
+function collectionHash(genre) {
+    return `#/collections/${encodeURIComponent(genre)}`;
+}
+
+function cancelCollectionRequest() {
+    state.collectionRequestId += 1;
+
+    if (state.collectionAbort) {
+        state.collectionAbort.abort();
+        state.collectionAbort = null;
+    }
+}
+
+function isCollectionView(genre, requestId) {
+    const route = currentRoute();
+
+    return (
+        state.collectionRequestId === requestId &&
+        route.kind === "collection" &&
+        route.genre === genre &&
+        Boolean($("#movie-grid"))
+    );
+}
+
+function setCollectionStatus(text) {
+    ["#result-count", "#collection-count"].forEach((selector) => {
+        const target = $(selector);
+
+        if (target) {
+            target.textContent = text;
+        }
+    });
+}
+
+/*
+ * У каждой кнопки жанра свой оттенок, форма и характер движения.
+ * Анимации запускаются только на наведение/фокус и не делают запросов.
+ */
+function decorateGenreTile(tile, genre, index) {
+    const hue = Math.round((index * 137.508 + 16) % 360);
+    const secondHue = (hue + 38 + (index % 3) * 24) % 360;
+    const accent = `hsl(${hue} 82% 68%)`;
+    const radius = 14 + (index % 5) * 4;
+
+    tile.style.setProperty("--genre-hue", String(hue));
+    tile.style.setProperty("--genre-accent", accent);
+    tile.style.setProperty("--genre-secondary", `hsl(${secondHue} 70% 46%)`);
+    tile.style.setProperty("--genre-radius", `${radius}px`);
+    tile.style.background =
+        `radial-gradient(circle at 82% 18%, hsl(${hue} 92% 74% / .34), transparent 34%), ` +
+        `linear-gradient(135deg, hsl(${hue} 64% 34%), hsl(${secondHue} 72% 18%))`;
+    tile.style.borderStyle = "solid";
+    tile.style.borderWidth = "1px";
+    tile.style.borderColor = `hsl(${hue} 70% 58% / .65)`;
+    tile.style.color = "#ffffff";
+    tile.style.borderRadius = `${radius}px`;
+    tile.style.display = "flex";
+    tile.style.alignItems = "flex-end";
+    tile.style.minHeight = `${130 + (index % 4) * 14}px`;
+    tile.style.padding = "22px";
+    tile.style.fontSize = "clamp(1.05rem, 1.6vw, 1.55rem)";
+    tile.style.fontWeight = "650";
+    tile.style.letterSpacing = ".01em";
+    tile.style.textAlign = "left";
+    tile.style.cursor = "pointer";
+    tile.style.position = "relative";
+    tile.style.overflow = "hidden";
+    tile.style.transition =
+        "transform .38s cubic-bezier(.2, .75, .25, 1), box-shadow .38s ease";
+    tile.dataset.accent = accent;
+
+    const move = () => {
+        if (reducedMotion()) {
+            return;
+        }
+
+        tile.classList.add("is-hovered");
+        tile.style.transform = "translateY(-7px) scale(1.045) rotate(-0.35deg)";
+        tile.style.boxShadow =
+            `0 22px 55px hsl(${hue} 70% 8% / .58), ` +
+            `0 0 0 1px hsl(${hue} 90% 72% / .45)`;
+        tile.style.zIndex = "2";
+
+        if (typeof tile.animate === "function") {
+            tile.animate(
+                [
+                    { transform: "translateY(0) scale(1) rotate(0deg)" },
+                    { transform: "translateY(-13px) scale(1.07) rotate(0.8deg)" },
+                    { transform: "translateY(-7px) scale(1.045) rotate(-0.35deg)" },
+                ],
+                {
+                    duration: 560,
+                    easing: "cubic-bezier(.22, 1.07, .36, 1)",
+                }
+            );
+        }
+    };
+
+    const rest = () => {
+        tile.classList.remove("is-hovered");
+        tile.style.transform = "";
+        tile.style.boxShadow = "";
+        tile.style.zIndex = "";
+    };
+
+    tile.addEventListener("mouseenter", move);
+    tile.addEventListener("pointerenter", move);
+    tile.addEventListener("mouseover", (event) => {
+        if (!tile.contains(event.relatedTarget)) {
+            move();
+        }
+    });
+    tile.addEventListener("focus", move);
+    tile.addEventListener("mouseleave", rest);
+    tile.addEventListener("pointerleave", rest);
+    tile.addEventListener("mouseout", (event) => {
+        if (!tile.contains(event.relatedTarget)) {
+            rest();
+        }
+    });
+    tile.addEventListener("blur", rest);
+}
+
+function createCollectionAmbient(genre, index = 0) {
+    const hue = Math.round((index * 137.508 + 16) % 360);
+    const ambient = node("div", {
+        className: "collection-ambient",
+        attrs: { "aria-hidden": "true" },
+    });
+
+    ambient.style.position = "fixed";
+    ambient.style.inset = "-18%";
+    ambient.style.zIndex = "-1";
+    ambient.style.pointerEvents = "none";
+    ambient.style.background =
+        `radial-gradient(circle at 20% 24%, hsl(${hue} 85% 56% / .24), transparent 36%), ` +
+        `radial-gradient(circle at 78% 62%, hsl(${(hue + 64) % 360} 78% 48% / .20), transparent 42%), ` +
+        `radial-gradient(circle at 52% 92%, hsl(${(hue + 128) % 360} 72% 44% / .13), transparent 46%)`;
+
+    if (!reducedMotion() && typeof ambient.animate === "function") {
+        ambient.animate(
+            [
+                { transform: "translate3d(-3%, -2%, 0) scale(1.04) rotate(0deg)" },
+                { transform: "translate3d(3%, 2%, 0) scale(1.12) rotate(2deg)" },
+                { transform: "translate3d(-2%, 3%, 0) scale(1.06) rotate(-1.5deg)" },
+            ],
+            {
+                duration: 22000 + (index % 5) * 1200,
+                iterations: Infinity,
+                direction: "alternate",
+                easing: "ease-in-out",
+            }
+        );
+    }
+
+    return ambient;
+}
+
+function renderCollections() {
+    cancelCollectionRequest();
+    closeCatalogPreview();
+    window.clearTimeout(state.searchTimer);
+    state.searchTimer = null;
+
+    const page = node("section", {
+        className: "collections-page",
+        attrs: { "aria-labelledby": "collections-title" },
+    });
+
+    const grid = node("div", {
+        className: "genre-grid collections-grid",
+        id: "collections-grid",
+        attrs: {
+            "aria-label": "Жанровые подборки",
+        },
+    });
+
+    grid.style.display = "grid";
+    grid.style.gridTemplateColumns = "repeat(auto-fit, minmax(170px, 1fr))";
+    grid.style.gap = "18px";
+    grid.style.marginTop = "24px";
+
+    COLLECTION_GENRES.forEach((genre, index) => {
+        const slug = genreSlug(genre, index);
+        const tile = node(
+            "button",
+            {
+                type: "button",
+                title: `Подборка «${genre}»`,
+                className:
+                    `genre-button genre-card collection-genre genre-${slug} ` +
+                    `genre-tile collection-card`,
+                attrs: {
+                    "data-genre": genre,
+                    "data-genre-slug": slug,
+                    "data-genre-index": String(index),
+                    "aria-label": `Открыть подборку «${genre}»`,
+                },
+            },
+            [
+                node("span", {
+                    className: "genre-card-title",
+                    text: genre,
+                }),
+                node("span", {
+                    className: "genre-card-mark",
+                    attrs: { "aria-hidden": "true" },
+                }),
+            ]
+        );
+
+        decorateGenreTile(tile, genre, index);
+
+        tile.addEventListener("click", () => {
+            const next = collectionHash(genre);
+
+            if (location.hash !== next) {
+                location.hash = next;
+            }
+        });
+
+        grid.append(tile);
+    });
+
+    page.append(
+        node("p", {
+            className: "eyebrow",
+            text: "Коллекции",
+        }),
+        node("h1", {
+            id: "collections-title",
+            text: "Подборки",
+            attrs: { tabindex: "-1" },
+        }),
+        node("p", {
+            className: "muted collection-intro",
+            text:
+                "Выберите жанр — покажем до 100 фильмов с 1990 года, " +
+                "отсортированных по рейтингу Кинопоиска.",
+        }),
+        grid
+    );
+
+    setMain(page);
+
+    return page;
+}
+
+function buildCollectionParams(genre) {
+    // The collection endpoint applies the 1990/rating filters and the 100-title
+    // cap on the server. Only the selected genre is part of the public contract.
+    // encodeURIComponent keeps spaces as %20 instead of the "+" produced by
+    // URLSearchParams, so the query matches the API contract exactly.
+    return `genre=${encodeURIComponent(genre)}`;
+}
+
+async function fetchCollection(genre, signal) {
+    const params = buildCollectionParams(genre);
+
+    return api(`/api/v1/movies/collections?${params}`, {
+        signal,
+        auth: false,
+    });
+}
+
+function normalizeCollectionMovies(result) {
+    const docs = Array.isArray(result?.docs)
+        ? result.docs
+        : Array.isArray(result?.movies)
+        ? result.movies
+        : Array.isArray(result?.items)
+        ? result.items
+        : Array.isArray(result)
+        ? result
+        : [];
+
+    const seen = new Set();
+    const movies = [];
+
+    for (const movie of docs) {
+        const id = Number(movie?.id);
+
+        if (!isPositiveID(id) || seen.has(id)) {
+            continue;
+        }
+
+        seen.add(id);
+        movies.push(movie);
+
+        if (movies.length >= COLLECTION_LIMIT) {
+            break;
+        }
+    }
+
+    return movies;
+}
+
+function renderCollectionResults(result) {
+    const grid = $("#movie-grid");
+
+    if (!grid) {
+        return;
+    }
+
+    const movies = normalizeCollectionMovies(result);
+
+    clear(grid);
+
+    if (!movies.length) {
+        grid.append(
+            node("div", {
+                className: "empty",
+                text:
+                    "В этой подборке пока нет фильмов. " +
+                    "Ничего не найдено — попробуйте выбрать другой жанр.",
+            })
+        );
+    } else {
+        for (const movie of movies) {
+            grid.append(
+                createMovieCard(movie, {
+                    urls: posterUrls(movie),
+                })
+            );
+        }
+    }
+
+    setCollectionStatus(
+        movies.length
+            ? `${formatNumber(movies.length)} ${pluralFilms(movies.length)}`
+            : "Нет фильмов"
+    );
+}
+
+function renderCollectionError(error, genre) {
+    const grid = $("#movie-grid");
+
+    if (!grid) {
+        return;
+    }
+
+    clear(grid);
+    grid.append(
+        node("div", {
+            className: "error-state",
+            text: readApiError(error, "Не удалось загрузить подборку."),
+        }),
+        button(
+            "Попробовать снова",
+            "primary compact",
+            () => renderCollection(genre)
+        )
+    );
+
+    setCollectionStatus("Ошибка загрузки");
+}
+
+async function loadCollection(genre, controller, requestId) {
+    try {
+        const result = await fetchCollection(genre, controller.signal);
+
+        if (
+            controller.signal.aborted ||
+            !isCollectionView(genre, requestId)
+        ) {
+            return;
+        }
+
+        renderCollectionResults(result);
+    } catch (error) {
+        if (
+            controller.signal.aborted ||
+            !isCollectionView(genre, requestId)
+        ) {
+            return;
+        }
+
+        renderCollectionError(error, genre);
+    } finally {
+        if (state.collectionAbort === controller) {
+            state.collectionAbort = null;
+        }
+    }
+}
+
+function renderCollection(rawGenre) {
+    const genre = cleanText(rawGenre, MAX_CHIP_LENGTH);
+    const supported = COLLECTION_GENRE_SET.has(genre);
+    const index = Math.max(0, COLLECTION_GENRES.indexOf(genre));
+
+    cancelCollectionRequest();
+    closeCatalogPreview();
+    window.clearTimeout(state.searchTimer);
+    state.searchTimer = null;
+
+    if (state.searchAbort) {
+        state.searchAbort.abort();
+        state.searchAbort = null;
+    }
+
+    const requestId = state.collectionRequestId;
+    const controller = new AbortController();
+    state.collectionAbort = controller;
+
+    const page = node("section", {
+        className:
+            `collection-page genre-${genreSlug(genre, index)} ` +
+            `collection-${genreSlug(genre, index)}`,
+        attrs: { "aria-labelledby": "collection-title" },
+    });
+
+    const statusText = supported ? "Загрузка…" : "Жанр не найден";
+
+    const grid = node("div", {
+        className:
+            `movie-grid collection-movies view-${state.catalogView}`,
+        id: "movie-grid",
+        attrs: { "data-genre": genre },
+    });
+
+    if (supported) {
+        grid.append(...createSkeletons(10));
+    }
+
+    const results = node(
+        "div",
+        {
+            className: "collection-results",
+            id: "collection-grid",
+        },
+        grid
+    );
+
+    const back = node("a", {
+        className: "back-link collection-back",
+        href: "#/collections",
+        text: "← Все подборки",
+    });
+
+    back.addEventListener("click", (event) => {
+        event.preventDefault();
+
+        if (location.hash !== "#/collections") {
+            location.hash = "#/collections";
+        } else {
+            renderCollections();
+        }
+    });
+
+    page.append(
+        createCollectionAmbient(genre, index),
+        back,
+        node("div", {
+            className: "collection-heading",
+        }, [
+            node("p", {
+                className: "eyebrow",
+                text: "Подборка по жанру",
+            }),
+            node("h1", {
+                id: "collection-title",
+                text: `Подборка: ${genre || "жанр"}`,
+                attrs: { tabindex: "-1" },
+            }),
+        ]),
+        node("div", {
+            className: "results-head collection-results-head",
+        }, [
+            node("span", {
+                id: "result-count",
+                text: statusText,
+                attrs: { role: "status" },
+            }),
+            node("span", {
+                id: "collection-count",
+                className: "visually-hidden",
+                text: statusText,
+                attrs: { role: "status" },
+            }),
+        ]),
+        results
+    );
+
+    setMain(page);
+
+    if (!supported) {
+        controller.abort();
+        state.collectionAbort = null;
+
+        clear(grid);
+        grid.append(
+            node("div", {
+                className: "error-state",
+                text: `Жанр «${genre || "неизвестный"}» не найден.`,
+            })
+        );
+
+        return page;
+    }
+
+    return loadCollection(genre, controller, requestId);
 }
 
 /*
@@ -5810,6 +6434,18 @@ if (typeof module === "object" && module.exports) {
         renderFavoritesTab,
         renderMarksTab,
         renderSearchResults,
+        COLLECTION_GENRES,
+        COLLECTION_LIMIT,
+        COLLECTION_MIN_YEAR,
+        collectionHash,
+        buildCollectionParams,
+        fetchCollection,
+        normalizeCollectionMovies,
+        renderCollections,
+        renderCollection,
+        renderCollectionResults,
+        renderCollectionError,
+        genreSlug,
         validateComment,
         validateSearchFilters,
         formatNumber,
