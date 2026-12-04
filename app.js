@@ -1907,23 +1907,17 @@ function renderCollections() {
 }
 
 function buildCollectionParams(genre) {
-    const params = new URLSearchParams();
-
-    params.set("genre", genre);
-    params.set("collection", "true");
-    params.set("mode", "collection");
-    params.set("year_from", String(COLLECTION_MIN_YEAR));
-    params.set("sort", "rating_desc");
-    params.set("page", "1");
-    params.set("limit", String(COLLECTION_LIMIT));
-
-    return params;
+    // The collection endpoint applies the 1990/rating filters and the 100-title
+    // cap on the server. Only the selected genre is part of the public contract.
+    // encodeURIComponent keeps spaces as %20 instead of the "+" produced by
+    // URLSearchParams, so the query matches the API contract exactly.
+    return `genre=${encodeURIComponent(genre)}`;
 }
 
 async function fetchCollection(genre, signal) {
     const params = buildCollectionParams(genre);
 
-    return api(`/api/v1/movies/search?${params}`, {
+    return api(`/api/v1/movies/collections?${params}`, {
         signal,
         auth: false,
     });
