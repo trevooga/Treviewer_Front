@@ -8,6 +8,27 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 ## 2026-12-05 — OpenCode developer / deepseek/deepseek-flash
 
+- Task ID: treviewer-comments-extraction-phase2
+- Role: developer (journal record)
+- Start branch: `codex/run-0jhb_ffz-treviewer` (requested ref); isolated candidate starts detached
+- Base HEAD: `579bfa084e05cf1809f8eb643d9f3d101c7e65c3` (resolved); source checkout `main` at `901fdcd68d4891cb88f427e2b5cf588d6d59c400`, clean
+- End branch: unavailable (orchestrator owns the candidate branch)
+- End HEAD: unavailable (this step made no commit)
+- Result commit: none (working tree left uncommitted; no push or deploy)
+- Status: bounded comments extraction complete in the candidate; static packaging/order checks observed here; runtime CI and Docker gates not run in this journal-only step; no tester/reviewer approval and no release claimed
+- Done: Moved the movie comments UI (`createCommentsSection` through `deleteComment`, including comment tree construction, root/reply rendering, create/reply/edit/delete forms, validation, counters, reload and prepend behavior) into `comments.js` together with the comments-only `MAX_COMMENT_LENGTH = 300`. `renderMovie` now renders through `ext.comments.render(movieID, comments)`; `app.js` keeps the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` fetch with `auth:false` and a `[]` fallback, the small `validateComment` adapter, and the existing `openAuthModal(mode)` adapter. Removed the old block from `app.js`; no duplicate or dead comment implementation remains.
+- Changed files/functions: `comments.js` (new feature: `render`, `buildCommentTree`, `createCommentThread`, `openReplyForm`, `createCommentForm`, `validate`, `editComment`, `deleteComment`, `MAX_COMMENT_LENGTH`); `app.js` (`renderMovie` comments wiring, `validateComment` adapter `3984–3986`, `openAuthModal` adapter unchanged `4264–4266`, `initFeatures` frozen core `openAuthModal` on `5304`, removed old comments block); `index.html`; `tests/setup.js`; `package.json` (`lint`, `coverage`); `Dockerfile`; `.github/workflows/release.yml`; `tests/comments.test.js` (new); `PROJECT_MAP.md`; `AGENTS_CHANGELOG.md`.
+- Checks executed (static inspection in this journal step): `index.html` loads `comments.js` exactly once after `auth.js` and before `app.js` (line 20); `tests/setup.js` requires `comments.js` before `app.js` (line 90); the lint script contains `node --check comments.js`; the coverage script contains `--test-coverage-include=comments.js`; the Docker `COPY` list includes `comments.js` exactly once (line 13); the release static archive includes `comments.js` exactly once (line 56); `app.js` calls `ext.comments.render` in `renderMovie` (`3262–3269`), keeps the `validateComment` adapter (`3984–3986`) and the `openAuthModal` adapter (`4264–4266`), and wires `openAuthModal` through the frozen core (`5304`); no duplicate comment implementation remains in `app.js`; `tests/comments.test.js` contains the load-order/packaging assertions and the feature/behavior cases — 12/12 static checks passed.
+- Test results: `npm ci`, `npm run lint`, `npm run coverage`, and Docker build/smoke were NOT executed by this journal-only step; no runtime pass counts are claimed. Docker build/smoke is unknown/skipped, not passed, and must be run by the tester/CI stage. Starting `app.js` was 6,160 lines on the authoritative base; ending `app.js` is 5,390 lines (verified from the file), a measured reduction of 770 lines (~12.5%); `comments.js` is 544 lines.
+- Nuances: The guest sign-in prompt calls the injected `openAuthModal("login")` through the frozen core, preserving the `#auth-button`/`ext.auth.open` path. A comments-fetch failure still renders the movie with `[]`. User text stays on `textContent`/`node({ text })`; no `innerHTML` introduced. Endpoints/payloads, Russian UI text, one-level reply ordering, two-visible-replies and owner-only actions are preserved by the moved code and focused tests.
+- Previous unresolved issues: phase-1 auth runtime CI and Docker smoke-testing were still pending.
+- New unresolved issues: this journal-only step did not run `npm ci`, lint, coverage, or Docker; independent tester/reviewer runs are still pending.
+- Resolved issues and confirmation: The comments UI now has a single implementation in `comments.js`; reading `app.js` `renderMovie`, the `validateComment`/`openAuthModal` adapters, and `initFeatures` confirms no duplicate comment form, tree, or request code remains there.
+- PROJECT_MAP.md: updated with the `comments.js` public contract, load order, injected dependencies, test inventory, CI/coverage, Docker and release packaging, and the new `app.js` line index (ending at 5,390 lines).
+- Recommendations and next steps: Run `npm ci`, `npm run lint`, `npm run coverage`, the static packaging check, and Docker build/HTTP smoke (using `--add-host host.docker.internal:host-gateway` if needed) in the tester/CI stage, then complete the independent read-only review before the orchestrator commits. Remaining extraction candidates: player, account tabs, genre collections, catalog search/rendering.
+
+## 2026-12-05 — OpenCode developer / deepseek/deepseek-flash
+
 - Task ID: treviewer-auth-extraction-phase1
 - Role: developer (journal record)
 - Start branch: unavailable in this isolated journal snapshot (no `.git` metadata)

@@ -31,8 +31,9 @@ npm run coverage  # tests + lcov.info
 npm run lint      # node --check on every JS file
 ```
 
-`npm run lint` and `npm run coverage` both include `auth.js`; the CI workflow runs
-these exact scripts, so the new module is covered by the same gates as the core.
+`npm run lint` and `npm run coverage` both include `auth.js` and `comments.js`;
+the CI workflow runs these exact scripts, so the feature modules are covered by
+the same gates as the core.
 
 ---
 
@@ -46,21 +47,24 @@ Browser
         profile.js  -> pushes profile feature() into window.TREVIEWER_FEATURES
         messenger.js-> pushes messenger feature() into window.TREVIEWER_FEATURES
         auth.js     -> pushes auth feature() into window.TREVIEWER_FEATURES
+        comments.js -> pushes comments feature() into window.TREVIEWER_FEATURES
         app.js      -> reads config, builds core, calls feature(core), boots
 
 app.js owns:  DOM helpers, API client, session, routing, header, catalog,
-              genre collections, movie page, comments, player, modal
-              infrastructure, public-profile bridge, account tabs.
+              genre collections, movie page shell, player, modal infrastructure,
+              public-profile bridge, account tabs. The comments UI lives in
+              comments.js; app.js keeps its validation adapter and movie-page
+              render wiring.
 Feature modules receive a frozen `core` object from app.js and register
 extensions in `ext[name]`; app.js calls them through `ext.profile`,
-`ext.messenger`, and `ext.auth` (auth only via the small `openAuthModal`
-adapter). This is the dependency-injection contract.
+`ext.messenger`, `ext.auth` (auth only via the small `openAuthModal` adapter),
+and `ext.comments`. This is the dependency-injection contract.
 ```
 
 **Feature contract:** a module is an IIFE that ends with
 `(globalThis.TREVIEWER_FEATURES ||= []).push(feature);`.
 `feature(core)` returns an object with a `name` (becomes `ext[name]`) plus
-public methods. The `core` object is assembled in `initFeatures()` (`app.js:6069–6078`).
+public methods. The `core` object is assembled in `initFeatures()` (`app.js:5299–5321`).
 When adding a new module, follow this exact pattern and add the `<script>`
 before `app.js` in `index.html` (and require it before `app.js` in `tests/setup.js`).
 
@@ -68,7 +72,7 @@ before `app.js` in `index.html` (and require it before `app.js` in `tests/setup.
 
 ## 3. File-by-file map
 
-### `index.html` (71 lines)
+### `index.html` (72 lines)
 Static shell only. Contains:
 - Content-Security-Policy meta (`connect-src 'self'`, `frame-src https://kinodivbox.github.io`, Google Fonts allowances, `img-src` includes `blob:`).
 - Header/nav, mobile nav, footer, and mount points:
@@ -78,8 +82,9 @@ Static shell only. Contains:
   - `#notify-stack` / `#notify-panel` — messenger notification UI (filled by `messenger.js`).
   - `#startup-screen` — splash.
 - Script tags in dependency order: `config.js`, `crypto.js`, `profile.js`,
-  `messenger.js`, `auth.js`, `app.js`. **Order matters:** `auth.js` must load
-  after the other feature modules and before `app.js`, which calls its factory.
+  `messenger.js`, `auth.js`, `comments.js`, `app.js`. **Order matters:**
+  `auth.js` and `comments.js` must load after the other feature modules and
+  before `app.js`, which calls their factories.
 
 Change here when: adding a global UI mount point, script file, or CSP source.
 
@@ -88,51 +93,53 @@ Single environment-specific file exposed to the browser. Defines
 `window.TREVIEWER_CONFIG` (frozen):
 `apiBaseUrl`, `appName`, `requestTimeoutMs`, `searchDebounceMs`, `pageSize`,
 `trustedPlayerOrigins`, `filterOptions.genres/countries`.
-Never put secrets here. Validated/clamped by `validateConfig` (`app.js:18`).
+Never put secrets here. Validated/clamped by `validateConfig` (`app.js:17`).
 
 Change here when: pointing the frontend at another API, page size, trusted player domain, or filter lists.
 
-### `app.js` (6,160 lines) — core application
+### `app.js` (5,390 lines) — core application
 The largest file. Use the line index below. Wrapped in an IIFE with `"use strict"`.
 The auth-modal form itself has moved to `auth.js`; `app.js` keeps only the
-`openAuthModal(mode)` adapter and the core wiring.
+`openAuthModal(mode)` adapter and the core wiring. The movie comments UI has moved
+to `comments.js`; `app.js` keeps the initial fetch in `renderMovie`, the
+`validateComment` test adapter, and the frozen-core wiring.
 
 | Area | Lines | What it does |
 | --- | --- | --- |
-| Config validation & constants | 16–136 | `validateConfig` (18), `normalizeFilterOptions` (67), `CONFIG` (87), collection genre constants (93–136) |
-| DOM refs & `state` | 138–209 | `$`, `main`, `modalRoot`, `toastRegion`, global mutable state (146) |
-| User cache | 211–246 | `cachedUser`, `storeUserCache`, `isSignedIn` (244) (display name only; session is an HttpOnly cookie) |
-| Event bus + module registry | 248–274 | `on` (255), `emit` (265), `listeners`, `ext` (253) |
-| Utility helpers | 276–349 | `mediaUrl`, `clampInt`, `isPositiveID`, `cleanText`, `cleanSearchInput`, `utf8Length`, `validHttpUrl` (338) |
-| DOM builders | 351–529 | `node` (351), `button` (448), `clear` (468), `setMain` (480), `showToast` (504) |
-| API client | 531–698 | `ApiError` (531), `api` (544: timeout, abort linking, CSRF header, JSON, credentials) |
-| Session lifecycle | 700–792 | `readApiError` (700), `setSession` (711), `signOut` (729), `restoreSession` (753), `requireAuth` (779) |
-| Header & theme | 794–879 | `renderHeader` (794), `applyTheme` (854) |
-| Routing | 881–1036 | `ID_ROUTES` (881), `COLLECTION_ROUTES` (887), `STATIC_ROUTES` (892), `currentRoute` (900), `ROUTE_TITLES` (944), `titleForRoute` (954), `navigate` (962) |
-| SVG/logo helpers | 1038–1079 | `svgNode` (1040), `lineIcon` (1052), `createLogo` (1063), `reducedMotion` (1067), `focusCatalogHeading` (1071) |
-| Catalog UI | 1082–1655 | search box, filters, chips, numeric inputs, reset |
-| Genre collections | 1657–2178 | `genreSlug` (1659), `collectionHash` (1663), `fetchCollection` (1919), `normalizeCollectionMovies` (1928), `renderCollectionResults` (1960), `renderCollectionError` (1997), `loadCollection` (2020), `renderCollection` (2048) |
-| Catalog rendering | 2180–2458 | `renderCatalog` (2180), page-size control, grid/list toggle, skeletons, filter validation, `buildSearchParams` (2433) |
-| Search execution | 2460–2650 | request IDs/abort, `searchMovies` (2495), cache helpers, `fetchCatalogPage` (2591: sequential 50-film batches) |
-| Inline catalog preview | 2652–2770 | `closeCatalogPreview` (2652), `positionCatalogPreview` (2688), `openCatalogPreview` (2703), `catalogDescription` (2756), `paintCatalogPreview` (2760) |
-| Results/pagination | 2772–2957 | `posterUrls` (2772), `isCompleteCatalogMovie` (2783), `catalogEmptyState` (2791), `renderSearchResults` (2800), `renderPagination` (2885) |
-| Cards/posters | 2959–3158 | `posterElement` (2959), `createMovieCard` (3022), `readableType` (3120), `formatNumber` (3140), `pluralFilms` (3156) |
-| Health check | 3160–3173 | `checkHealth` |
-| Movie page | 3175–3746 | `renderMovie` (3175), `createDetailHero` (3317), `createPeople` (3535), `createMarkSection` (3658) |
-| Social state | 3748–3983 | `refreshSocialState` (3748), `toggleFavorite` (3866), `isValidMark` (3919), `setMark` (3926) |
-| Comments | 3985–4756 | section, recursive tree, reply form, edit/delete, reload, `deleteComment` (4717) |
-| Player | 4758–4847 | `fetchPlayerUrl` (4758), `createPlayerFrame` (4779), `createPlayerSection` (4794) (origin whitelist) |
-| Modal infrastructure | 4849–5032 | `createModalHeader` (4849), `openModal` (4886), `closeModal` (4944), `openConfirmModal` (4960) |
-| Auth adapter | 5034–5036 | `openAuthModal(mode)` delegates to `ext.auth.open(mode)` only |
-| Public profile bridge | 5038–5072 | `openPublicProfile` (5038), `addFriend` (5043) |
-| Account | 5074–5740 | `renderAccount` (5074), tabs, profile edit tab, delete account |
-| Account tabs | 5742–5932 | `renderFavoritesTab` (5742), `renderMarksTab` (5769), `renderFriendsTab` (5848) |
-| Shared movie lookup | 5934–5955 | `fetchMovies` (5934), `fetchMovieEntries` (5938) (pairs each result with the requested ID) |
-| Boot | 5957–6108 | `loadInitialPage` (5957), `boot` (5982), `initFeatures` (6069–6078: frozen core, including auth's `setSession`/`refreshSocialState` on 6074), guarded startup |
-| Test exports | 6110–6158 | `module.exports`; the IIFE closes at 6160 |
+| Config validation & constants | 10–133 | `validateConfig` (17), `normalizeFilterOptions` (66), `CONFIG` (86), collection genre constants (92–132) |
+| DOM refs & `state` | 134–208 | `$` (134), `main` (137), `modalRoot` (138), `toastRegion` (139), global mutable state (145) |
+| User cache | 210–245 | `cachedUser` (210), `storeUserCache` (228), `isSignedIn` (243) (display name only; session is an HttpOnly cookie) |
+| Event bus + module registry | 247–273 | `on` (254), `emit` (264), `listeners` (251), `ext` (252) |
+| Utility helpers | 274–348 | `mediaUrl` (275), `clampInt` (279), `isPositiveID` (289), `cleanText` (298), `cleanSearchInput` (325), `utf8Length` (331), `validHttpUrl` (337) |
+| DOM builders | 350–528 | `node` (350), `button` (447), `clear` (467), `setMain` (479), `showToast` (503) |
+| API client | 530–698 | `ApiError` (530), `api` (543: timeout, abort linking, CSRF header, JSON, credentials) |
+| Session lifecycle | 699–792 | `readApiError` (699), `setSession` (710), `signOut` (728), `restoreSession` (752), `requireAuth` (778) |
+| Header & theme | 793–879 | `renderHeader` (793), `applyTheme` (853) |
+| Routing | 880–1037 | `ID_ROUTES` (880), `COLLECTION_ROUTES` (886), `STATIC_ROUTES` (891), `currentRoute` (900), `ROUTE_TITLES` (943), `titleForRoute` (954), `navigate` (962) |
+| SVG/logo helpers | 1039–1079 | `svgNode` (1039), `lineIcon` (1051), `createLogo` (1062), `reducedMotion` (1066), `focusCatalogHeading` (1070) |
+| Catalog UI | 1081–1655 | `createCatalogSearch` (1081), filters, chips, numeric inputs, reset |
+| Genre collections | 1656–2178 | `genreSlug` (1658), `collectionHash` (1662), `renderCollections` (1820), `fetchCollection` (1918), `normalizeCollectionMovies` (1927), `renderCollectionResults` (1959), `renderCollectionError` (1996), `loadCollection` (2019), `renderCollection` (2047) |
+| Catalog rendering | 2179–2458 | `renderCatalog` (2179), page-size control, grid/list toggle, skeletons, filter validation, `buildSearchParams` (2432) |
+| Search execution | 2459–2650 | request IDs/abort, `searchMovies` (2494), cache helpers, `fetchCatalogPage` (2590: sequential 50-film batches) |
+| Inline catalog preview | 2651–2770 | `closeCatalogPreview` (2651), `positionCatalogPreview` (2687), `openCatalogPreview` (2702), `catalogDescription` (2755), `paintCatalogPreview` (2759) |
+| Results/pagination | 2771–2957 | `posterUrls` (2771), `isCompleteCatalogMovie` (2782), `catalogEmptyState` (2790), `renderSearchResults` (2799), `renderPagination` (2884) |
+| Cards/posters | 2958–3158 | `posterElement` (2958), `createMovieCard` (3021), `readableType` (3119), `formatNumber` (3139), `pluralFilms` (3155) |
+| Health check | 3159–3172 | `checkHealth` |
+| Movie page | 3174–3745 | `renderMovie` (3174: fetches movie + comments page 1/limit 50), `createDetailHero` (3316), `createPeople` (3534), `createMarkSection` (3657) |
+| Social state | 3747–3982 | `refreshSocialState` (3747), `toggleFavorite` (3865), `isValidMark` (3918), `setMark` (3925) |
+| Comment test adapter | 3984–3986 | `validateComment(text)` delegates to `ext.comments.validate(text)` |
+| Player | 3988–4078 | `fetchPlayerUrl` (3988), `createPlayerFrame` (4009), `createPlayerSection` (4024), `loadPlayer` (4057) (origin whitelist) |
+| Modal infrastructure | 4079–4262 | `createModalHeader` (4079), `openModal` (4116), `closeModal` (4174), `openConfirmModal` (4190) |
+| Auth adapter | 4264–4266 | `openAuthModal(mode)` delegates to `ext.auth.open(mode)` only |
+| Public profile bridge | 4268–4302 | `openPublicProfile` (4268), `addFriend` (4273) |
+| Account | 4304–4970 | `renderAccount` (4304), `renderAccountTab` (4479), profile edit tab, delete account |
+| Account tabs | 4972–5162 | `renderFavoritesTab` (4972), `renderMarksTab` (4999), `renderFriendsTab` (5078) |
+| Shared movie lookup | 5164–5185 | `fetchMovies` (5164), `fetchMovieEntries` (5168) (pairs each result with the requested ID) |
+| Boot | 5187–5338 | `loadInitialPage` (5187), `boot` (5212), `initFeatures` (5299–5321: frozen core, including auth's `setSession`/`refreshSocialState` and `openAuthModal` on 5304), guarded startup (5323–5338) |
+| Test exports | 5340–5388 | `module.exports`; the IIFE closes at 5390 |
 
 **Important behaviors in `app.js`:**
-- `api()` (`app.js:544`) always sends `X-Requested-With: treviewer`, `credentials: "same-origin"`, `redirect: "error"`, applies a timeout, and unwraps `payload.data`. `auth:false` skips global 401 logout behavior.
+- `api()` (`app.js:543`) always sends `X-Requested-With: treviewer`, `credentials: "same-origin"`, `redirect: "error"`, applies a timeout, and unwraps `payload.data`. `auth:false` skips global 401 logout behavior.
 - Catalog searches use `AbortController`. Starting another search or leaving the catalog cancels the previous request.
 - `renderSearchResults` shows catalog cards with a title, short or full description, and a valid poster URL. Images load lazily. The catalog tries the full poster when the preview fails and removes cards with no loadable poster.
 - Catalog pagination follows the server's total and page boundaries. The displayed page can contain fewer cards after filtering, including zero.
@@ -140,7 +147,8 @@ The auth-modal form itself has moved to `auth.js`; `app.js` keeps only the
 - The Friends tab and mobile profile use `renderFriendsTab` with the API's avatar URL, the recipient's messaging permissions, and the same remove action. `boot()` updates the Back to top control when the page height changes, excluding the footer's own height.
 - All user text is rendered with `textContent` / `node({text})`; **never introduce `innerHTML`** (XSS policy).
 - Player URLs are validated against `CONFIG.trustedPlayerOrigins` and embedded in a sandboxed `iframe` (`createPlayerFrame`).
-- `openAuthModal` is only a 3-line adapter (`app.js:5034–5036`). Current call sites remain in `requireAuth` (`789`), the header auth button in `renderHeader` (`814`), the comment/login prompt (`4058`), and the mobile profile guard (`6012`). The adapter delegates to `ext.auth.open(mode)`; no form construction, validation, switching, or submit logic remains in `app.js`.
+- `openAuthModal` is only a 3-line adapter (`app.js:4264–4266`). Current call sites remain in `requireAuth` (`788`), the header auth button in `renderHeader` (`813`), the comments guest prompt in `comments.js` (`62`, through the injected core adapter), and the mobile profile guard (`5242`). The adapter delegates to `ext.auth.open(mode)`; no form construction, validation, switching, or submit logic remains in `app.js`.
+- `renderMovie` owns the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` with `auth:false`; a failure resolves to `[]`, so the movie still renders with the empty-comments state. It passes the movie id and list to `ext.comments.render(movieID, comments)` (`app.js:3262–3269`). `validateComment` (`app.js:3984–3986`) is only a test/API adapter to `ext.comments.validate`. Comments code must stay in `comments.js` and render user text with `textContent`/`node({ text })`.
 
 ### `auth.js` (352 lines) — login / registration modal
 Feature module (`name: "auth"`), registered via `TREVIEWER_FEATURES` and loaded
@@ -157,8 +165,8 @@ modal into the existing `#modal-root` and returns nothing.
 `cleanText`, `utf8Length: coreUtf8Length`, `showToast`, `readApiError`, `setSession`, `emit`,
 `state`, `refreshSocialState`, `currentRoute`, `navigate`.
 They are supplied by the frozen `core` object assembled in `initFeatures`
-(`app.js:6069–6078`); `setSession` and `refreshSocialState` are the auth-specific
-additions on the core export line `app.js:6074`. Auth does not reach into `app.js`
+(`app.js:5299–5321`); `setSession` and `refreshSocialState` are the auth-specific
+additions on the core export line `app.js:5304`. Auth does not reach into `app.js`
 closures or create mutable globals, and no broader application internals are exposed.
 
 | Area | Lines | Key functions / behavior |
@@ -169,9 +177,54 @@ closures or create mutable globals, and no broader application internals are exp
 | Mode switch / close | 304–343 | `.auth-switch button` calls `open("register" \| "login")`; rendering ends with the shared `openModal(content)` |
 | Feature export | 345–351 | returns `{ name: "auth", open }`, pushes into `TREVIEWER_FEATURES` |
 
-**Integration point:** `app.js:5034` `openAuthModal(mode)` calls `ext.auth.open(mode)`.
+**Integration point:** `app.js:4264` `openAuthModal(mode)` calls `ext.auth.open(mode)`.
 The test harness must load `auth.js` before `app.js` so the feature is registered
 before `initFeatures()` runs; otherwise `.auth-switch button` will not exist.
+
+### `comments.js` (544 lines) — movie comments
+Feature module (`name: "comments"`), registered via `TREVIEWER_FEATURES` and
+loaded after `auth.js`, before `app.js`. It owns the whole comments section:
+tree construction, root/reply rendering, reply/create/edit/delete forms,
+validation, counter/control-character handling, prepend/reload helpers and the
+guest sign-in prompt. `app.js` keeps only the initial fetch, the `validateComment`
+test adapter and the frozen-core wiring.
+
+**Public contract:** `ext.comments.render(movieID, comments)` returns a fresh
+`<section id="comments-section">` populated from the supplied comment list;
+`ext.comments.validate(text)` returns `true` for 1–300 Unicode characters and
+otherwise shows the existing Russian error toast and returns `false`. The module
+also registers `name: "comments"`.
+
+**Injected dependencies (exact `core` destructuring):**
+`node`, `button`, `clear`, `$`, `api`, `state`, `isSignedIn`, `cleanText`,
+`isPositiveID`, `showToast`, `readApiError`, `openConfirmModal`, `openAuthModal`.
+They come from the frozen `core` assembled in `initFeatures`
+(`app.js:5299–5321`). The guest prompt calls the injected `openAuthModal("login")`,
+so it reaches the real auth modal through the app adapter rather than importing
+`auth.js` directly. The module reaches no `app.js` closure and creates no mutable
+globals.
+
+| Area | Lines | Key functions / behavior |
+| --- | --- | --- |
+| Feature setup / constants | 8–26 | `MAX_COMMENT_LENGTH = 300`, `VISIBLE_REPLIES = 2`, exact core destructuring |
+| `render(movieID, comments)` | 28–92 | section header + Russian plural count, signed-in form or guest prompt, empty state, root threads via `buildCommentTree` |
+| Comment node | 94–149 | author link, owner-only edit/delete actions, clamped `cleanText` body, reply button for signed-in users |
+| Tree / thread / reveal | 152–209 | `buildCommentTree` (one-level replies, replies sorted by id), `createCommentThread`, at most two visible replies, `Показать ещё ответы: N` control |
+| Reply form | 211–294 | `POST /api/v1/movies/:id/comments` with `{ text, parent_id }`, replaces the form with the created reply, error toast |
+| Root form | 296–377 | counter, control-character stripping, `POST .../comments` with `{ text }`, prepend + reset + success toast, submit disabled in flight |
+| Validation | 379–390 | 1–300 Unicode characters; reuses the existing Russian error message |
+| Reload / prepend | 392–445 | `reloadComments` refetches page 1 limit 50; `prependComment` updates list and count |
+| Edit | 447–508 | `PATCH /api/v1/comments/:id` with `{ text }`, replaces node, `Комментарий изменён.` |
+| Delete | 510–534 | `openConfirmModal`, `DELETE /api/v1/comments/:id` without body, removes the displayed root thread, `Комментарий удалён.` |
+| Feature export | 536–543 | returns `{ name: "comments", render, validate }`, pushes into `TREVIEWER_FEATURES` |
+
+**Load order:** `index.html` places `comments.js` after `auth.js` and before
+`app.js` (all deferred); `tests/setup.js` requires the same sequence before
+requiring `app.js`, so `renderMovie` sees `ext.comments` and the guest prompt can
+reach the real auth feature.
+
+**Integration point:** `app.js:3262–3269` renders the section from the initial
+fetch; `app.js:3984–3986` delegates `validateComment` to this module.
 
 ### `crypto.js` (230 lines) — end-to-end encryption primitives
 No DOM, no network; unit-tested in Node. Exposes `window.TreviewerCrypto`.
@@ -271,16 +324,17 @@ Brand mark + favicon used via CSS `mask` and `link rel="icon"`.
 
 ### `Dockerfile` + `docker/default.conf.template`
 - Image: `nginx-unprivileged:1.30.8-alpine`, runs as UID 101, port 8080, healthcheck on `/`.
-- The single static-asset `COPY` line copies **9 files**: `index.html`, `app.js`,
-  `auth.js`, `config.js`, `crypto.js`, `profile.js`, `messenger.js`, `styles.css`,
-  `logo.svg`, plus the nginx template.
+- The single static-asset `COPY` line copies **10 files**: `index.html`, `app.js`,
+  `auth.js`, `comments.js`, `config.js`, `crypto.js`, `profile.js`, `messenger.js`,
+  `styles.css`, `logo.svg`, plus the nginx template.
 - `API_UPSTREAM` env var (default `http://host.docker.internal:9999`) is substituted into the nginx template.
 - nginx config: SPA fallback to `index.html`, security headers, `/api/` and `/health` proxying, and a special unbuffered `location = /api/v1/me/events` for SSE.
 
 `.dockerignore` excludes tests, docs, node_modules, CI files from the image.
 
 ### `tests/` — node:test + jsdom
-- `setup.js`: builds a JSDOM from the real `index.html` (scripts stripped), stubs `fetch` via `mockApi`, loads the real scripts in page order: `config.js`, `crypto.js`, `profile.js`, `messenger.js`, `auth.js`, then `app.js`. Exports `app`, `mockApi`, `resetApi`, `calls`, `flush`, `waitFor`, `json`.
+- `setup.js`: builds a JSDOM from the real `index.html` (scripts stripped), stubs `fetch` via `mockApi`, loads the real scripts in page order: `config.js`, `crypto.js`, `profile.js`, `messenger.js`, `auth.js`, `comments.js`, then `app.js`. Exports `app`, `window`, `document`, `ORIGIN`, `json`, `mockApi`, `resetApi`, `calls`, `flush`, `waitFor`.
+- `comments.test.js` — 19 tests: feature registration and the `render`/`validate` contract; script and harness load order; root/reply rendering with ownership-sensitive actions, reply ordering and the two-visible-replies reveal; guest prompt through the real auth adapter; 1/300-Unicode validation, control-character stripping and counters; successful root/reply/edit/delete requests and DOM changes; API failures preserving errors, text and re-enabled controls; comments-fetch failure still rendering the movie with the empty state; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY` and the release archive.
 - `auth.test.js` — 7 tests: feature registration and public `open`; opening through the real `#auth-button` adapter and switching via `.auth-switch button`; username/password/display-name validation with no requests; successful login contract, session, `login` event, modal close, social and route refresh; successful registration → login transition; API error display and submit re-enable; and static packaging checks for script order, CI scripts, Docker and the release archive.
 - `api.test.js` — API client, CSRF/cookie headers, error mapping, stale session restore.
 - `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape.
@@ -296,11 +350,12 @@ Add tests here; the test harness loads the real files, so exports in `app.js:...
 ### `.github/workflows/`
 - `ci.yml`: on non-`main` pushes and PRs to `main`; `npm ci`, `npm run lint`,
   `npm run coverage`, Qlty upload. The lint script contains
-  `node --check auth.js`; the coverage script contains
-  `--test-coverage-include=auth.js`, so the module is gated exactly like the core.
+  `node --check auth.js` and `node --check comments.js`; the coverage script
+  contains `--test-coverage-include=auth.js` and
+  `--test-coverage-include=comments.js`, so both modules are gated exactly like the core.
 - `release.yml`: on `main` push or manual; runs CI, builds the Docker image,
-  smoke-tests it, packages the static tarball (including `auth.js`), and
-  publishes GitHub Release `v1.0.<run_number>`.
+  smoke-tests it, packages the static tarball (including `auth.js` and
+  `comments.js`), and publishes GitHub Release `v1.0.<run_number>`.
 
 ### `.agents/skills/`
 Agent tooling/instructions only. **Not part of the shipped app**; ignore when editing runtime code.
@@ -311,11 +366,11 @@ Agent tooling/instructions only. **Not part of the shipped app**; ignore when ed
 
 | Hash | `kind` | Rendered by | Auth |
 | --- | --- | --- | --- |
-| `#/` | `catalog` | `renderCatalog` (`app.js:2180`) | public |
-| `#/collections` | `collections` | `renderCollections` (`app.js:1821`) | public |
-| `#/collections/<genre>` | collection | `renderCollection` (`app.js:2048`) | public |
-| `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; `COLLECTION_ROUTES` aliases (`app.js:887`) | public |
-| `#/movie/<id>` | `movie` | `renderMovie` (`app.js:3175`) | public |
+| `#/` | `catalog` | `renderCatalog` (`app.js:2179`) | public |
+| `#/collections` | `collections` | `renderCollections` (`app.js:1820`) | public |
+| `#/collections/<genre>` | collection | `renderCollection` (`app.js:2047`) | public |
+| `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; `COLLECTION_ROUTES` aliases (`app.js:886`) | public |
+| `#/movie/<id>` | `movie` | `renderMovie` (`app.js:3174`) | public |
 | `#/movie/<id>/watch` | `movie` (+`watch`) | `renderMovie`, scrolls/focuses player | public |
 | `#/user/<id>` | `user` | `ext.profile.renderUser` (`profile.js:188`) | public |
 | `#/profile` | `profile` | `renderAccount` → profile tab | required |
@@ -331,7 +386,7 @@ Agent tooling/instructions only. **Not part of the shipped app**; ignore when ed
 
 ## 5. State, events, persistence
 
-**In-memory `state` (`app.js:146`):** `user`, `theme`, `catalogView`, `filters`
+**In-memory `state` (`app.js:145`):** `user`, `theme`, `catalogView`, `filters`
 (query/page/limit/year/rating/type/sort/genre/country), `favorites` (Set),
 `marks` (Map), search abort/timer/request-id, `accountTab`, `socialPages`,
 catalog cache.
@@ -400,14 +455,14 @@ README's endpoint table is the canonical high-level list.
 | Task | Start here |
 | --- | --- |
 | Add/adjust a route | `currentRoute`, `navigate` (`app.js:900`, `962`), `ROUTE_TITLES` |
-| Catalog search/filter/sort | `renderCatalog` (`2180`), `buildSearchParams` (`2433`), `searchMovies` (`2495`), `renderSearchResults` (`2800`) |
-| Missing catalog fields or posters | `isCompleteCatalogMovie` (`2783`), `posterElement` (`2959`), `tests/catalog.test.js` |
-| Genre collections | `renderCollections` (`1821`), `renderCollection` (`2048`), `fetchCollection` (`1919`), `renderCollectionResults` (`1960`), `renderCollectionError` (`1997`), `renderCollectionResults` tests |
-| Movie page layout/content | `renderMovie` (`3175`), `createDetailHero` (`3317`), `createPeople` (`3535`) |
-| Player blank/untrusted | `fetchPlayerUrl` (`4758`), `createPlayerSection` (`4794`), `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
-| Comments/replies/edit/delete | `createCommentsSection` (`3985`) … `deleteComment` (`4717`) |
-| Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`5034–5036`); `restoreSession` (`753`), `setSession` (`711`), `signOut` (`729`); call sites in `requireAuth` (`789`), header (`814`), comment prompt (`4058`), mobile guard (`6012`); `tests/auth.test.js` |
-| Favorites/marks/friends | `renderFavoritesTab` (`5742`), `renderMarksTab` (`5769`), `renderFriendsTab` (`5848`) |
+| Catalog search/filter/sort | `renderCatalog` (`2179`), `buildSearchParams` (`2432`), `searchMovies` (`2494`), `renderSearchResults` (`2799`) |
+| Missing catalog fields or posters | `isCompleteCatalogMovie` (`2782`), `posterElement` (`2958`), `tests/catalog.test.js` |
+| Genre collections | `renderCollections` (`1820`), `renderCollection` (`2047`), `fetchCollection` (`1918`), `renderCollectionResults` (`1959`), `renderCollectionError` (`1996`), `renderCollectionResults` tests |
+| Movie page layout/content | `renderMovie` (`3174`), `createDetailHero` (`3316`), `createPeople` (`3534`) |
+| Player blank/untrusted | `fetchPlayerUrl` (`3988`), `createPlayerSection` (`4024`), `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
+| Comments/replies/edit/delete | `comments.js` `render` (`28`), `buildCommentTree` (`152`), `createCommentThread` (`178`), `openReplyForm` (`211`), `createCommentForm` (`296`), `validate` (`379`), `editComment` (`447`), `deleteComment` (`510`); `tests/comments.test.js` |
+| Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`4264–4266`); `restoreSession` (`752`), `setSession` (`710`), `signOut` (`728`); call sites in `requireAuth` (`778`, callback `788`), header (`793`, callback `813`), comments guest prompt (`comments.js:62`), mobile guard (`5242`); `tests/auth.test.js` |
+| Favorites/marks/friends | `renderFavoritesTab` (`4972`), `renderMarksTab` (`4999`), `renderFriendsTab` (`5078`) |
 | Profile page/settings/avatar | `profile.js`; `renderUser` (`188`), `createSettingsPanel` (`677`) |
 | Reviews/tags | `profile.js`; `createReviewSection` (`311`), `createTagSection` (`442`), `renderMyReviews` (`718`) |
 | Messaging/keys/notifications/share | `messenger.js`; keys 75–268, realtime 332–684, notifications 685–890, share 1299–1400 |
@@ -426,12 +481,14 @@ README's endpoint table is the canonical high-level list.
 - `app.js` is intentionally one IIFE. Use the section headers and the line index above to navigate. Prefer adding small helpers near their section.
 - Feature modules must not depend on each other; communicate through `core` (`api`, `node`, `state`, events) and `ext` only where app.js already does.
 - `app.js` must not duplicate feature implementations. The auth modal lives only
-  in `auth.js`; `openAuthModal` is an adapter, and all header/comment/mobile call
-  sites keep calling that adapter.
+  in `auth.js`, and the comments UI lives only in `comments.js`. `openAuthModal`
+  is an adapter; the comments guest prompt receives it through `core`, and all
+  header/mobile call sites keep calling that adapter. `validateComment` is only a
+  thin adapter to `ext.comments.validate`.
 - `npm run lint` is only a syntax check (`node --check`), not a linter — still run it after edits.
 - Tests load the real scripts; after changing `app.js` exports (`module.exports` at the bottom), confirm `tests/` imports still resolve.
 - Hash routing + `setMain` means an async render must re-check `currentRoute()` before mutating the DOM to avoid writing into a stale page (see `renderMovie`).
-- `profile.js`, `messenger.js`, and `auth.js` are loaded **before** `app.js`; if you reference `core` at module top level it will be undefined. Use the `feature(core)` factory and hooks.
+- `profile.js`, `messenger.js`, `auth.js`, and `comments.js` are loaded **before** `app.js`; if you reference `core` at module top level it will be undefined. Use the `feature(core)` factory and hooks.
 
 ## 10. Agent workflow
 
@@ -445,21 +502,20 @@ README's endpoint table is the canonical high-level list.
 - Check earlier unresolved issues against the current branch before
   marking them resolved. Record which tests actually ran and their outcome.
 
-## 11. Follow-up decomposition roadmap (not part of phase 1)
+## 11. Follow-up decomposition roadmap (after phase 2)
 
-Phase 1 extracted only the self-contained auth modal. The following cohesive
-candidates are intentionally **not implemented here**; tackle them one at a time
-in later phases, keeping behavior and tests unchanged:
+Phase 1 extracted the self-contained auth modal. Phase 2 extracted the movie
+comments UI into `comments.js` and is complete. The remaining cohesive candidates
+are intentionally **not implemented here**; tackle them one at a time in later
+phases, keeping behavior and tests unchanged:
 
-1. **Comments** — `createCommentsSection` … `deleteComment` (`app.js:3985–4756`):
-   tree rendering, reply/edit/delete forms, reload.
-2. **Player** — `fetchPlayerUrl`, `createPlayerFrame`, `createPlayerSection`,
-   `loadPlayer` (`app.js:4758–4847`): origin whitelist and sandboxed iframe.
-3. **Account tabs** — favorites, marks and friends (`app.js:5742–5932`), then the
-   surrounding `renderAccount` shell (`5074–5740`).
-4. **Genre collections** — `app.js:1657–2178`: collection routing, fetching,
+1. **Player** — `fetchPlayerUrl`, `createPlayerFrame`, `createPlayerSection`,
+   `loadPlayer` (`app.js:3988–4078`): origin whitelist and sandboxed iframe.
+2. **Account tabs** — favorites, marks and friends (`app.js:4972–5162`), then the
+   surrounding `renderAccount` shell (`app.js:4304–4970`).
+3. **Genre collections** — `app.js:1656–2178`: collection routing, fetching,
    normalization, cards and error states.
-5. **Catalog search & rendering** — `app.js:1082–3158`: filters, search cache,
+4. **Catalog search & rendering** — `app.js:1081–3158`: filters, search cache,
    preview, results, pagination, cards/posters.
 
 Each extraction should keep the `TREVIEWER_FEATURES` + frozen `core` contract,

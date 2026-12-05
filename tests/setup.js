@@ -79,14 +79,15 @@ Object.assign(globalThis, {
 resetApi();
 
 // Keep this sequence identical to the <script> order in index.html. In
-// particular, auth.js must register its feature before app.js runs
-// initFeatures(), so the real #auth-button -> openAuthModal -> ext.auth.open
-// path sees ext.auth and renders the .auth-switch controls.
+// particular, auth.js and comments.js must register their features before
+// app.js runs initFeatures(), so the real #auth-button -> openAuthModal ->
+// ext.auth.open path sees ext.auth, and renderMovie sees ext.comments.
 require(path.join(ROOT, "config.js"));
 globalThis.TreviewerCrypto = require(path.join(ROOT, "crypto.js"));
 require(path.join(ROOT, "profile.js"));
 require(path.join(ROOT, "messenger.js"));
 require(path.join(ROOT, "auth.js"));
+require(path.join(ROOT, "comments.js"));
 const app = require(path.join(ROOT, "app.js"));
 
 /** Ждёт, пока завершатся промисы и таймеры нулевой длительности. */
