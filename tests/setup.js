@@ -81,15 +81,16 @@ resetApi();
 // Keep this sequence identical to the <script> order in index.html. In
 // particular, auth.js, comments.js, player.js, account-tabs.js,
 // account-shell.js, genre-collections.js, catalog-controls.js,
-// catalog-page.js, and catalog-search.js must register their features before
-// app.js runs initFeatures(), so the real #auth-button -> openAuthModal ->
-// ext.auth.open path sees ext.auth, renderMovie sees ext.comments, the movie
-// page sees ext.player, the app/profile tab callbacks see ext.accountTabs, the
-// account route/tab dispatch sees ext.accountShell, the collection routes
-// delegate to ext.genreCollections, the catalog search/filter controls delegate
-// to ext.catalogControls, the catalog page composition delegates to
-// ext.catalogPage, and the catalog search execution delegates to
-// ext.catalogSearch.
+// catalog-page.js, catalog-search.js, and catalog-cards.js must register their
+// features before app.js runs initFeatures(), so the real #auth-button ->
+// openAuthModal -> ext.auth.open path sees ext.auth, renderMovie sees
+// ext.comments, the movie page sees ext.player, the app/profile tab callbacks
+// see ext.accountTabs, the account route/tab dispatch sees ext.accountShell,
+// the collection routes delegate to ext.genreCollections, the catalog
+// search/filter controls delegate to ext.catalogControls, the catalog page
+// composition delegates to ext.catalogPage, the catalog search execution
+// delegates to ext.catalogSearch, and the catalog card/poster/preview helpers
+// delegate to ext.catalogCards.
 require(path.join(ROOT, "config.js"));
 globalThis.TreviewerCrypto = require(path.join(ROOT, "crypto.js"));
 require(path.join(ROOT, "profile.js"));
@@ -103,6 +104,7 @@ require(path.join(ROOT, "genre-collections.js"));
 require(path.join(ROOT, "catalog-controls.js"));
 require(path.join(ROOT, "catalog-page.js"));
 require(path.join(ROOT, "catalog-search.js"));
+require(path.join(ROOT, "catalog-cards.js"));
 const app = require(path.join(ROOT, "app.js"));
 
 /** Ждёт, пока завершатся промисы и таймеры нулевой длительности. */

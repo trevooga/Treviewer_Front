@@ -1331,7 +1331,7 @@ test("genre tiles navigate with encoded collection hashes and the back link retu
     assert.equal(collectionRequests().length, requestsBeforeBack);
 });
 
-test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-search.js are packaged and loaded exactly once after dependencies and before app.js", () => {
+test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search.js and catalog-cards.js are packaged and loaded exactly once after dependencies and before app.js", () => {
     const featureScripts = [
         "profile.js",
         "messenger.js",
@@ -1344,6 +1344,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         "catalog-controls.js",
         "catalog-page.js",
         "catalog-search.js",
+        "catalog-cards.js",
     ];
 
     const scripts = htmlScriptEntries(readProjectFile("index.html")).filter(
@@ -1354,12 +1355,16 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
     const catalogControlsIndex = scriptSources.indexOf("catalog-controls.js");
     const catalogPageIndex = scriptSources.indexOf("catalog-page.js");
     const catalogSearchIndex = scriptSources.indexOf("catalog-search.js");
+    const catalogCardsIndex = scriptSources.indexOf("catalog-cards.js");
     const appIndex = scriptSources.indexOf("app.js");
     const catalogPageScript = scripts.find(
         ({ src }) => src === "catalog-page.js"
     );
     const catalogSearchScript = scripts.find(
         ({ src }) => src === "catalog-search.js"
+    );
+    const catalogCardsScript = scripts.find(
+        ({ src }) => src === "catalog-cards.js"
     );
 
     assert.ok(catalogPageScript, "index.html must load catalog-page.js");
@@ -1394,21 +1399,39 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         /\btype\s*=\s*["']module["']/i,
         "catalog-search.js must stay a classic deferred script in index.html"
     );
+    assert.ok(catalogCardsScript, "index.html must load catalog-cards.js");
+    assert.match(
+        catalogCardsScript.attrs,
+        /\bdefer\b/i,
+        "catalog-cards.js must use deferred execution in index.html"
+    );
+    assert.doesNotMatch(
+        catalogCardsScript.attrs,
+        /\basync\b/i,
+        "catalog-cards.js must not use async loading in index.html"
+    );
+    assert.doesNotMatch(
+        catalogCardsScript.attrs,
+        /\btype\s*=\s*["']module["']/i,
+        "catalog-cards.js must stay a classic deferred script in index.html"
+    );
     assert.deepEqual(
         scriptSources.slice(catalogControlsIndex, appIndex + 1),
         [
             "catalog-controls.js",
             "catalog-page.js",
             "catalog-search.js",
+            "catalog-cards.js",
             "app.js",
         ],
-        "index.html must load catalog-controls.js, catalog-page.js, catalog-search.js and app.js in this exact order"
+        "index.html must load catalog-controls.js, catalog-page.js, catalog-search.js, catalog-cards.js and app.js in this exact order"
     );
 
     assert.equal(countToken(scriptSources, "genre-collections.js"), 1);
     assert.equal(countToken(scriptSources, "catalog-controls.js"), 1);
     assert.equal(countToken(scriptSources, "catalog-page.js"), 1);
     assert.equal(countToken(scriptSources, "catalog-search.js"), 1);
+    assert.equal(countToken(scriptSources, "catalog-cards.js"), 1);
     assert.equal(countToken(scriptSources, "app.js"), 1);
     assert.equal(
         catalogControlsIndex,
@@ -1426,9 +1449,14 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         "catalog-search.js must immediately follow catalog-page.js in index.html"
     );
     assert.equal(
-        appIndex,
+        catalogCardsIndex,
         catalogSearchIndex + 1,
-        "app.js must immediately follow catalog-search.js in index.html"
+        "catalog-cards.js must immediately follow catalog-search.js in index.html"
+    );
+    assert.equal(
+        appIndex,
+        catalogCardsIndex + 1,
+        "app.js must immediately follow catalog-cards.js in index.html"
     );
     assert.ok(
         genreIndex > scriptSources.indexOf("account-shell.js"),
@@ -1447,6 +1475,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         "catalog-search.js must load after catalog-page.js in index.html"
     );
     assert.ok(
+        catalogCardsIndex > catalogSearchIndex,
+        "catalog-cards.js must load after catalog-search.js in index.html"
+    );
+    assert.ok(
         appIndex > genreIndex,
         "genre-collections.js must load before app.js in index.html"
     );
@@ -1461,6 +1493,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
     assert.ok(
         appIndex > catalogSearchIndex,
         "catalog-search.js must load before app.js in index.html"
+    );
+    assert.ok(
+        appIndex > catalogCardsIndex,
+        "catalog-cards.js must load before app.js in index.html"
     );
     for (const script of scripts) {
         assert.match(
@@ -1493,6 +1529,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
     const loadedCatalogControlsIndex = loaded.indexOf("catalog-controls.js");
     const loadedCatalogPageIndex = loaded.indexOf("catalog-page.js");
     const loadedCatalogSearchIndex = loaded.indexOf("catalog-search.js");
+    const loadedCatalogCardsIndex = loaded.indexOf("catalog-cards.js");
     const loadedAppIndex = loaded.indexOf("app.js");
 
     assert.deepEqual(
@@ -1506,15 +1543,17 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
             "catalog-controls.js",
             "catalog-page.js",
             "catalog-search.js",
+            "catalog-cards.js",
             "app.js",
         ],
-        "the test harness must load catalog-controls.js, catalog-page.js, catalog-search.js and app.js in this exact order"
+        "the test harness must load catalog-controls.js, catalog-page.js, catalog-search.js, catalog-cards.js and app.js in this exact order"
     );
 
     assert.equal(countToken(loaded, "genre-collections.js"), 1);
     assert.equal(countToken(loaded, "catalog-controls.js"), 1);
     assert.equal(countToken(loaded, "catalog-page.js"), 1);
     assert.equal(countToken(loaded, "catalog-search.js"), 1);
+    assert.equal(countToken(loaded, "catalog-cards.js"), 1);
     assert.equal(countToken(loaded, "app.js"), 1);
     assert.equal(
         loadedCatalogControlsIndex,
@@ -1532,9 +1571,14 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         "catalog-search.js must immediately follow catalog-page.js in the test harness"
     );
     assert.equal(
-        loadedAppIndex,
+        loadedCatalogCardsIndex,
         loadedCatalogSearchIndex + 1,
-        "app.js must immediately follow catalog-search.js in the test harness"
+        "catalog-cards.js must immediately follow catalog-search.js in the test harness"
+    );
+    assert.equal(
+        loadedAppIndex,
+        loadedCatalogCardsIndex + 1,
+        "app.js must immediately follow catalog-cards.js in the test harness"
     );
     assert.ok(
         loadedGenreIndex > loaded.indexOf("account-shell.js"),
@@ -1553,6 +1597,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         "catalog-search.js must load after catalog-page.js in the test harness"
     );
     assert.ok(
+        loadedCatalogCardsIndex > loadedCatalogSearchIndex,
+        "catalog-cards.js must load after catalog-search.js in the test harness"
+    );
+    assert.ok(
         loadedAppIndex > loadedGenreIndex,
         "genre-collections.js must load before app.js in the test harness"
     );
@@ -1567,6 +1615,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
     assert.ok(
         loadedAppIndex > loadedCatalogSearchIndex,
         "catalog-search.js must load before app.js in the test harness"
+    );
+    assert.ok(
+        loadedAppIndex > loadedCatalogCardsIndex,
+        "catalog-cards.js must load before app.js in the test harness"
     );
     for (const name of featureScripts) {
         assert.equal(
@@ -1599,6 +1651,8 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
     assert.equal(countToken(coverageTargets, "catalog-page.js"), 1);
     assert.equal(countToken(lintTargets, "catalog-search.js"), 1);
     assert.equal(countToken(coverageTargets, "catalog-search.js"), 1);
+    assert.equal(countToken(lintTargets, "catalog-cards.js"), 1);
+    assert.equal(countToken(coverageTargets, "catalog-cards.js"), 1);
 
     for (const name of featureScripts) {
         assert.equal(
@@ -1622,6 +1676,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
     assert.equal(countToken(dockerSources, "catalog-controls.js"), 1);
     assert.equal(countToken(dockerSources, "catalog-page.js"), 1);
     assert.equal(countToken(dockerSources, "catalog-search.js"), 1);
+    assert.equal(countToken(dockerSources, "catalog-cards.js"), 1);
     assert.equal(
         countToken(dockerSources, "app.js"),
         1,
@@ -1649,6 +1704,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         1
     );
     assert.equal(
+        countToken(releaseArchives[0].sources, "catalog-cards.js"),
+        1
+    );
+    assert.equal(
         countToken(releaseArchives[0].sources, "app.js"),
         1,
         "app.js must appear exactly once in the release static archive"
@@ -1659,9 +1718,19 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-sea
         "catalog-search.js must immediately follow catalog-page.js in the Docker static COPY list"
     );
     assert.equal(
+        dockerSources.indexOf("catalog-cards.js"),
+        dockerSources.indexOf("catalog-search.js") + 1,
+        "catalog-cards.js must immediately follow catalog-search.js in the Docker static COPY list"
+    );
+    assert.equal(
         releaseArchives[0].sources.indexOf("catalog-search.js"),
         releaseArchives[0].sources.indexOf("catalog-page.js") + 1,
         "catalog-search.js must immediately follow catalog-page.js in the release static archive"
+    );
+    assert.equal(
+        releaseArchives[0].sources.indexOf("catalog-cards.js"),
+        releaseArchives[0].sources.indexOf("catalog-search.js") + 1,
+        "catalog-cards.js must immediately follow catalog-search.js in the release static archive"
     );
 
     for (const name of featureScripts) {
@@ -4901,4 +4970,674 @@ test("pagination through the real controls closes the open preview and keeps the
         document.querySelector("#movie-grid .movie-card").getAttribute("href"),
         "#/movie/8501"
     );
+});
+
+/* ---------- Карточки, постеры и превью каталога (catalog-cards.js) ---------- */
+
+test("catalogCards registers exactly once and app adapters delegate to its public contract", () => {
+    const feature = app.ext.catalogCards;
+
+    assert.ok(feature, "catalogCards feature is not registered in ext");
+    assert.equal(feature.name, "catalogCards");
+    assert.deepEqual(Object.keys(feature).sort(), [
+        "catalogDescription",
+        "closeCatalogPreview",
+        "createMovieCard",
+        "isCatalogPreviewCard",
+        "name",
+        "openCatalogPreview",
+        "positionCatalogPreview",
+        "posterElement",
+    ]);
+
+    for (const name of [
+        "closeCatalogPreview",
+        "createMovieCard",
+        "catalogDescription",
+        "isCatalogPreviewCard",
+        "openCatalogPreview",
+        "positionCatalogPreview",
+        "posterElement",
+    ]) {
+        assert.equal(typeof feature[name], "function", `${name} must be callable`);
+        assert.equal(typeof app[name], "function", `app.${name} adapter is missing`);
+    }
+
+    const factories = globalThis.TREVIEWER_FEATURES.filter((factory) =>
+        /\bname:\s*["']catalogCards["']/.test(String(factory))
+    );
+
+    assert.equal(
+        factories.length,
+        1,
+        "catalogCards must register exactly once"
+    );
+
+    const originalDescription = feature.catalogDescription;
+
+    feature.catalogDescription = (movie) => `delegated:${movie.name}`;
+
+    try {
+        assert.equal(
+            app.catalogDescription({ name: "Тест" }),
+            "delegated:Тест",
+            "the app adapter must call the registered feature"
+        );
+    } finally {
+        feature.catalogDescription = originalDescription;
+    }
+
+    assert.equal(
+        app.catalogDescription({ short_description: "Коротко", description: "Длинно" }),
+        "Коротко"
+    );
+});
+
+test("catalog cards keep movie links, labels, metadata and decorative lazy posters", () => {
+    const card = app.createMovieCard(
+        film(9101, {
+            year: 2005,
+            type: "movie",
+            rating: { kp: 8.7 },
+        })
+    );
+    const image = card.querySelector("img");
+    const rating = card.querySelector(".rating-pill");
+    const arrow = card.querySelector(".card-arrow");
+    const meta = card.querySelector(".card-meta");
+
+    assert.equal(card.tagName, "A");
+    assert.ok(card.classList.contains("movie-card"));
+    assert.equal(card.getAttribute("href"), "#/movie/9101");
+    assert.equal(card.getAttribute("aria-expanded"), null);
+    assert.equal(card.querySelector(".poster-wrap img"), image);
+    assert.equal(card.querySelector(".card-title").textContent, "Фильм 9101");
+    assert.equal(meta.textContent, "2005 · Фильм");
+    assert.ok(image, "the card must render an image for a valid poster");
+    assert.equal(image.getAttribute("src"), "https://img.example/9101-preview.jpg");
+    assert.equal(image.getAttribute("alt"), "", "card posters are decorative");
+    assert.equal(image.getAttribute("loading"), "lazy");
+    assert.equal(image.getAttribute("referrerpolicy"), "no-referrer");
+    assert.ok(rating, "a positive Kinopoisk rating must render a pill");
+    assert.equal(
+        rating.querySelector(".visually-hidden").textContent,
+        "Рейтинг Кинопоиска "
+    );
+    assert.match(rating.textContent, /Рейтинг Кинопоиска 8\.7/);
+    assert.equal(arrow.getAttribute("aria-hidden"), "true");
+    assert.ok(arrow.querySelector("svg"), "the card arrow must use the line icon");
+
+    const fallbackLink = app.createMovieCard({ id: 0, name: "Без идентификатора" });
+
+    assert.equal(fallbackLink.getAttribute("href"), "#/");
+    assert.equal(
+        fallbackLink.querySelector(".card-meta").textContent,
+        "Информация уточняется"
+    );
+
+    const fallbackPoster = app.createMovieCard({ id: 9102, name: "Без постера" });
+    const fallback = fallbackPoster.querySelector(".poster-fallback");
+
+    assert.ok(fallback, "a card without poster URLs must use the text fallback");
+    assert.equal(fallback.getAttribute("aria-hidden"), "true");
+    assert.equal(fallback.textContent, "Без постера");
+    assert.equal(fallbackPoster.querySelector("img"), null);
+});
+
+test("posterElement filters invalid URLs and swaps exhausted sources for a safe fallback", () => {
+    const invalid = app.posterElement(
+        film(9201, {
+            poster: {
+                preview_url: "ftp://img.example/9201.jpg",
+                url: "javascript:alert(1)",
+            },
+        }),
+        "catalog-poster",
+        false
+    );
+
+    assert.equal(invalid.tagName, "SPAN");
+    assert.ok(invalid.classList.contains("poster-fallback"));
+    assert.ok(invalid.classList.contains("catalog-poster"));
+    assert.equal(invalid.getAttribute("aria-hidden"), null);
+    assert.equal(invalid.textContent, "Фильм 9201");
+
+    const decorative = app.posterElement(film(9202), "", true);
+
+    assert.equal(decorative.tagName, "IMG");
+    assert.equal(decorative.getAttribute("alt"), "");
+    assert.equal(decorative.getAttribute("loading"), "lazy");
+    assert.equal(decorative.getAttribute("referrerpolicy"), "no-referrer");
+
+    const described = app.posterElement(film(9203), "", false);
+
+    assert.equal(described.getAttribute("alt"), "Фильм 9203");
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const image = app.posterElement(film(9204), "", false, {
+        urls: [
+            "https://img.example/9204-preview.jpg",
+            "https://img.example/9204.jpg",
+        ],
+    });
+
+    host.append(image);
+    image.dispatchEvent(new window.Event("error"));
+
+    assert.equal(image.getAttribute("src"), "https://img.example/9204.jpg");
+
+    image.dispatchEvent(new window.Event("error"));
+
+    assert.equal(host.querySelector("img"), null);
+    assert.equal(host.querySelector(".poster-fallback").textContent, "Фильм 9204");
+});
+
+test("createMovieCard advances to the full poster URL, invokes the error callback and ignores detached stale images", () => {
+    const grid = document.createElement("div");
+    document.body.append(grid);
+    const removed = [];
+    const card = app.createMovieCard(film(9301), {
+        urls: [
+            "https://img.example/9301-preview.jpg",
+            "https://img.example/9301.jpg",
+        ],
+        onPosterError: () => {
+            removed.push("removed");
+            card.remove();
+        },
+    });
+
+    grid.append(card);
+
+    const image = card.querySelector("img");
+
+    assert.equal(image.getAttribute("src"), "https://img.example/9301-preview.jpg");
+
+    image.dispatchEvent(new window.Event("error"));
+    assert.equal(image.getAttribute("src"), "https://img.example/9301.jpg");
+    assert.deepEqual(removed, []);
+
+    image.dispatchEvent(new window.Event("error"));
+    assert.deepEqual(removed, ["removed"]);
+    assert.equal(grid.querySelector(".movie-card"), null);
+
+    const live = app.createMovieCard(film(9302));
+    const liveImage = live.querySelector("img");
+
+    grid.append(live);
+
+    image.dispatchEvent(new window.Event("error"));
+
+    assert.equal(
+        image.getAttribute("src"),
+        "https://img.example/9301.jpg",
+        "a detached image must not consume more sources"
+    );
+    assert.deepEqual(removed, ["removed"]);
+    assert.equal(
+        grid.querySelector(".movie-card[href='#/movie/9302']"),
+        live,
+        "a stale image error must not affect the live card"
+    );
+    assert.equal(liveImage.getAttribute("src"), "https://img.example/9302-preview.jpg");
+});
+
+test("a catalog result card toggles its inline preview and expanded/controls ARIA state", async () => {
+    mockApi("GET /api/v1/movies/9601", () => json(200, { data: film(9601) }));
+
+    renderResults([film(9601)]);
+
+    const card = await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/9601']")
+    );
+
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+    assert.equal(card.getAttribute("aria-controls"), null);
+
+    card.click();
+
+    const panel = await waitFor(() => document.querySelector("#film-preview"));
+
+    assert.equal(panel.id, "film-preview");
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+    assert.equal(card.getAttribute("aria-controls"), panel.id);
+
+    card.click();
+
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+    assert.equal(card.getAttribute("aria-controls"), null);
+});
+
+/* ---------- Жизненный цикл встроенного превью (catalog-cards.js) ---------- */
+
+async function resetCatalogCards() {
+    app.closeCatalogPreview();
+    document.querySelector("#modal-root")?.replaceChildren();
+    resetApi();
+    await openHash("#/");
+    await waitFor(
+        () =>
+            app.currentRoute().kind === "catalog" &&
+            document.querySelector("#movie-grid") &&
+            document.querySelector("#result-count")?.textContent !== "Загрузка…"
+    );
+}
+
+test("the inline preview repositions after its grid row when the catalog switches to list layout", async () => {
+    await resetCatalogCards();
+    mockApi("GET /api/v1/movies/9412", () => json(200, { data: film(9412) }));
+    renderResults([9410, 9411, 9412, 9413, 9414].map((id) => film(id)));
+
+    const grid = document.querySelector("#movie-grid");
+    const cards = [...grid.querySelectorAll(":scope > .movie-card")];
+    const target = cards[2];
+    const originalGetComputedStyle = window.getComputedStyle;
+    let columns = "1fr 1fr";
+    window.getComputedStyle = (element) => element === grid
+        ? { gridTemplateColumns: columns }
+        : originalGetComputedStyle.call(window, element);
+
+    try {
+        target.click();
+        const panel = await waitFor(() => document.querySelector("#film-preview"));
+        assert.equal(panel.parentElement, grid);
+        assert.equal(panel.nextElementSibling, cards[4]);
+
+        columns = "1fr";
+        app.positionCatalogPreview();
+        assert.equal(panel.nextElementSibling, cards[3]);
+        assert.equal(target.getAttribute("aria-controls"), panel.id);
+    } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+        app.closeCatalogPreview();
+    }
+});
+
+test("the catalog preview paints catalogue metadata before the detailed movie response replaces it", async () => {
+    await resetCatalogCards();
+
+    let resolveDetails;
+    let detailSignal;
+
+    mockApi(
+        "GET /api/v1/movies/9401",
+        ({ init }) =>
+            new Promise((resolve) => {
+                detailSignal = init.signal;
+                resolveDetails = resolve;
+            })
+    );
+
+    renderResults([
+        film(9401, {
+            year: 2001,
+            description: "Описание из каталога",
+            short_description: "Краткое из каталога",
+        }),
+    ]);
+
+    const card = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9401']"
+    );
+
+    card.click();
+
+    const panel = await waitFor(() => document.querySelector("#film-preview"));
+    const details = panel.querySelector(".film-preview-details");
+
+    assert.equal(detailSignal?.aborted, false);
+    assert.match(details.textContent, /2001/);
+    assert.match(details.textContent, /Краткое из каталога/);
+    assert.doesNotMatch(details.textContent, /Подробное описание/);
+    assert.equal(
+        panel.querySelector(".button.primary").getAttribute("href"),
+        "#/movie/9401/watch"
+    );
+    assert.equal(
+        panel.querySelector(".button.subtle").getAttribute("href"),
+        "#/movie/9401"
+    );
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+    assert.equal(card.getAttribute("aria-controls"), "film-preview");
+
+    resolveDetails(
+        json(200, {
+            data: {
+                id: 9401,
+                name: "Фильм 9401",
+                year: 2012,
+                short_description: "Подробное описание",
+                rating: { kp: 8.4 },
+            },
+        })
+    );
+
+    await waitFor(() => details.textContent.includes("Подробное описание"));
+
+    assert.match(details.textContent, /2012/);
+    assert.match(details.textContent, /КП 8\.4/);
+    assert.doesNotMatch(details.textContent, /Краткое из каталога/);
+
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+
+    await waitFor(() => !document.querySelector("#film-preview"));
+    assert.equal(document.activeElement, card);
+});
+
+test("the catalog preview keeps catalogue metadata and links when the detail API fails", async () => {
+    await resetCatalogCards();
+
+    let finishDetails;
+
+    mockApi(
+        "GET /api/v1/movies/9402",
+        () =>
+            new Promise((resolve) => {
+                finishDetails = resolve;
+            })
+    );
+
+    renderResults([
+        film(9402, {
+            year: 1998,
+            description: "Каталожное описание",
+        }),
+    ]);
+
+    const card = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9402']"
+    );
+
+    card.click();
+
+    const panel = await waitFor(() => document.querySelector("#film-preview"));
+    const details = panel.querySelector(".film-preview-details");
+
+    assert.match(details.textContent, /1998/);
+    assert.match(details.textContent, /Каталожное описание/);
+    assert.equal(
+        panel.querySelector(".button.primary").getAttribute("href"),
+        "#/movie/9402/watch"
+    );
+    assert.equal(
+        panel.querySelector(".button.subtle").getAttribute("href"),
+        "#/movie/9402"
+    );
+
+    finishDetails(json(500, { error: { message: "Кинопоиск недоступен" } }));
+    await flush(20);
+
+    assert.equal(document.querySelector("#film-preview"), panel);
+    assert.match(details.textContent, /1998/);
+    assert.match(details.textContent, /Каталожное описание/);
+    assert.doesNotMatch(details.textContent, /Кинопоиск недоступен/);
+    assert.equal(
+        panel.querySelector(".button.primary").getAttribute("href"),
+        "#/movie/9402/watch"
+    );
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+
+    await waitFor(() => !document.querySelector("#film-preview"));
+    assert.equal(document.activeElement, card);
+});
+
+test("repeated card activation toggles the inline preview and Escape restores card focus", async () => {
+    await resetCatalogCards();
+
+    mockApi("GET /api/v1/movies/9403", () => json(200, { data: film(9403) }));
+    renderResults([film(9403)]);
+
+    const card = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9403']"
+    );
+
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+
+    card.click();
+    await waitFor(() => document.querySelector("#film-preview"));
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+
+    card.click();
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+    assert.equal(card.getAttribute("aria-controls"), null);
+    assert.equal(document.activeElement, card);
+
+    card.click();
+    await waitFor(() => document.querySelector("#film-preview"));
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+    assert.equal(card.getAttribute("aria-controls"), null);
+    assert.equal(document.activeElement, card);
+});
+
+test("leaving the catalog aborts the inline preview request and removes its panel", async () => {
+    await resetCatalogCards();
+
+    let resolveDetails;
+    let detailSignal;
+
+    mockApi(
+        "GET /api/v1/movies/9404",
+        ({ init }) =>
+            new Promise((resolve) => {
+                detailSignal = init.signal;
+                resolveDetails = resolve;
+            })
+    );
+
+    renderResults([film(9404, { description: "Описание 9404" })]);
+
+    const card = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9404']"
+    );
+
+    card.click();
+    await waitFor(() => document.querySelector("#film-preview"));
+    await waitFor(() => detailSignal);
+    assert.equal(detailSignal.aborted, false);
+
+    await openHash("#/profile");
+    await waitFor(
+        () =>
+            app.currentRoute().kind === "profile" &&
+            document.querySelector(".account")
+    );
+
+    assert.equal(detailSignal.aborted, true);
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+    assert.equal(card.getAttribute("aria-controls"), null);
+
+    resolveDetails(
+        json(200, {
+            data: film(9404, { short_description: "Поздние детали" }),
+        })
+    );
+    await flush(20);
+
+    assert.equal(app.currentRoute().kind, "profile");
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(
+        document.querySelector("#main-content").textContent.includes(
+            "Поздние детали"
+        ),
+        false
+    );
+
+    await openHash("#/");
+    await waitFor(
+        () =>
+            app.currentRoute().kind === "catalog" &&
+            document.querySelector("#movie-grid") &&
+            document.querySelector("#result-count")?.textContent !== "Загрузка…"
+    );
+});
+
+test("a superseded preview response cannot repaint the newest open panel", async () => {
+    await resetCatalogCards();
+
+    const pending = new Map();
+
+    for (const id of [9405, 9406]) {
+        mockApi(
+            `GET /api/v1/movies/${id}`,
+            ({ init }) =>
+                new Promise((resolve) => {
+                    pending.set(id, { resolve, signal: init.signal });
+                })
+        );
+    }
+
+    renderResults([
+        film(9405, { description: "Описание первой карточки" }),
+        film(9406, { description: "Описание второй карточки" }),
+    ]);
+
+    const first = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9405']"
+    );
+    const second = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9406']"
+    );
+
+    first.click();
+    await waitFor(
+        () => pending.has(9405) && document.querySelector("#film-preview")
+    );
+
+    second.click();
+
+    const panel = await waitFor(() => {
+        const current = document.querySelector("#film-preview");
+
+        return current &&
+            current.querySelector("h2").textContent === "Фильм 9406"
+            ? current
+            : null;
+    });
+    const details = panel.querySelector(".film-preview-details");
+
+    assert.equal(pending.get(9405).signal.aborted, true);
+    assert.equal(first.getAttribute("aria-expanded"), "false");
+
+    pending.get(9405).resolve(
+        json(200, {
+            data: {
+                id: 9405,
+                name: "Фильм 9405",
+                year: 1999,
+                short_description: "Поздний ответ первой карточки",
+            },
+        })
+    );
+    await flush(20);
+
+    assert.equal(document.querySelector("#film-preview"), panel);
+    assert.match(panel.querySelector("h2").textContent, /Фильм 9406/);
+    assert.doesNotMatch(details.textContent, /Поздний ответ первой карточки/);
+    assert.doesNotMatch(details.textContent, /1999/);
+
+    pending.get(9406).resolve(
+        json(200, {
+            data: {
+                id: 9406,
+                name: "Фильм 9406",
+                year: 2020,
+                short_description: "Ответ второй карточки",
+            },
+        })
+    );
+    await waitFor(() => details.textContent.includes("Ответ второй карточки"));
+
+    assert.match(details.textContent, /2020/);
+
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+
+    await waitFor(() => !document.querySelector("#film-preview"));
+});
+
+test("a response for a detached result card cannot repaint the current catalog", async () => {
+    await resetCatalogCards();
+
+    let resolveStale;
+    let staleSignal;
+
+    mockApi(
+        "GET /api/v1/movies/9407",
+        ({ init }) =>
+            new Promise((resolve) => {
+                staleSignal = init.signal;
+                resolveStale = resolve;
+            })
+    );
+
+    renderResults([
+        film(9407, { description: "Описание старой карточки" }),
+    ]);
+
+    const staleCard = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9407']"
+    );
+
+    staleCard.click();
+
+    const stalePanel = await waitFor(() =>
+        document.querySelector("#film-preview")
+    );
+
+    assert.equal(staleSignal?.aborted, false);
+
+    renderResults([
+        film(9408, { description: "Описание новой карточки" }),
+    ]);
+
+    assert.equal(staleCard.isConnected, false);
+    assert.equal(stalePanel.isConnected, false);
+    assert.equal(document.querySelector("#film-preview"), null);
+
+    const liveCard = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/9408']"
+    );
+
+    assert.ok(liveCard);
+    assert.equal(liveCard.getAttribute("aria-expanded"), "false");
+
+    resolveStale(
+        json(200, {
+            data: {
+                id: 9407,
+                name: "Фильм 9407",
+                short_description: "Поздний ответ удалённой карточки",
+            },
+        })
+    );
+    await flush(20);
+
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/9407']"),
+        null
+    );
+    assert.equal(
+        document
+            .querySelector("#movie-grid")
+            .textContent.includes("Поздний ответ удалённой карточки"),
+        false
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/9408']"),
+        liveCard
+    );
+    assert.equal(liveCard.getAttribute("aria-expanded"), "false");
+
+    await resetCatalogCards();
 });

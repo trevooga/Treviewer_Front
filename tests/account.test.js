@@ -1778,6 +1778,7 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         catalogControls: "catalog-controls.js",
         catalogPage: "catalog-page.js",
         catalogSearch: "catalog-search.js",
+        catalogCards: "catalog-cards.js",
     };
     const featureOrder = Object.values(featureFiles);
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
