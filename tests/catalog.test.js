@@ -1331,7 +1331,7 @@ test("genre tiles navigate with encoded collection hashes and the back link retu
     assert.equal(collectionRequests().length, requestsBeforeBack);
 });
 
-test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged and loaded exactly once after dependencies and before app.js", () => {
+test("genre-collections.js, catalog-controls.js, catalog-page.js and catalog-search.js are packaged and loaded exactly once after dependencies and before app.js", () => {
     const featureScripts = [
         "profile.js",
         "messenger.js",
@@ -1343,6 +1343,7 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
         "genre-collections.js",
         "catalog-controls.js",
         "catalog-page.js",
+        "catalog-search.js",
     ];
 
     const scripts = htmlScriptEntries(readProjectFile("index.html")).filter(
@@ -1352,9 +1353,13 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
     const genreIndex = scriptSources.indexOf("genre-collections.js");
     const catalogControlsIndex = scriptSources.indexOf("catalog-controls.js");
     const catalogPageIndex = scriptSources.indexOf("catalog-page.js");
+    const catalogSearchIndex = scriptSources.indexOf("catalog-search.js");
     const appIndex = scriptSources.indexOf("app.js");
     const catalogPageScript = scripts.find(
         ({ src }) => src === "catalog-page.js"
+    );
+    const catalogSearchScript = scripts.find(
+        ({ src }) => src === "catalog-search.js"
     );
 
     assert.ok(catalogPageScript, "index.html must load catalog-page.js");
@@ -1373,15 +1378,37 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
         /\btype\s*=\s*["']module["']/i,
         "catalog-page.js must stay a classic deferred script in index.html"
     );
+    assert.ok(catalogSearchScript, "index.html must load catalog-search.js");
+    assert.match(
+        catalogSearchScript.attrs,
+        /\bdefer\b/i,
+        "catalog-search.js must use deferred execution in index.html"
+    );
+    assert.doesNotMatch(
+        catalogSearchScript.attrs,
+        /\basync\b/i,
+        "catalog-search.js must not use async loading in index.html"
+    );
+    assert.doesNotMatch(
+        catalogSearchScript.attrs,
+        /\btype\s*=\s*["']module["']/i,
+        "catalog-search.js must stay a classic deferred script in index.html"
+    );
     assert.deepEqual(
         scriptSources.slice(catalogControlsIndex, appIndex + 1),
-        ["catalog-controls.js", "catalog-page.js", "app.js"],
-        "index.html must load catalog-controls.js, catalog-page.js and app.js in this exact order"
+        [
+            "catalog-controls.js",
+            "catalog-page.js",
+            "catalog-search.js",
+            "app.js",
+        ],
+        "index.html must load catalog-controls.js, catalog-page.js, catalog-search.js and app.js in this exact order"
     );
 
     assert.equal(countToken(scriptSources, "genre-collections.js"), 1);
     assert.equal(countToken(scriptSources, "catalog-controls.js"), 1);
     assert.equal(countToken(scriptSources, "catalog-page.js"), 1);
+    assert.equal(countToken(scriptSources, "catalog-search.js"), 1);
     assert.equal(countToken(scriptSources, "app.js"), 1);
     assert.equal(
         catalogControlsIndex,
@@ -1394,9 +1421,14 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
         "catalog-page.js must immediately follow catalog-controls.js in index.html"
     );
     assert.equal(
-        appIndex,
+        catalogSearchIndex,
         catalogPageIndex + 1,
-        "app.js must immediately follow catalog-page.js in index.html"
+        "catalog-search.js must immediately follow catalog-page.js in index.html"
+    );
+    assert.equal(
+        appIndex,
+        catalogSearchIndex + 1,
+        "app.js must immediately follow catalog-search.js in index.html"
     );
     assert.ok(
         genreIndex > scriptSources.indexOf("account-shell.js"),
@@ -1411,6 +1443,10 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
         "catalog-page.js must load after catalog-controls.js in index.html"
     );
     assert.ok(
+        catalogSearchIndex > catalogPageIndex,
+        "catalog-search.js must load after catalog-page.js in index.html"
+    );
+    assert.ok(
         appIndex > genreIndex,
         "genre-collections.js must load before app.js in index.html"
     );
@@ -1421,6 +1457,10 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
     assert.ok(
         appIndex > catalogPageIndex,
         "catalog-page.js must load before app.js in index.html"
+    );
+    assert.ok(
+        appIndex > catalogSearchIndex,
+        "catalog-search.js must load before app.js in index.html"
     );
     for (const script of scripts) {
         assert.match(
@@ -1452,17 +1492,29 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
     const loadedGenreIndex = loaded.indexOf("genre-collections.js");
     const loadedCatalogControlsIndex = loaded.indexOf("catalog-controls.js");
     const loadedCatalogPageIndex = loaded.indexOf("catalog-page.js");
+    const loadedCatalogSearchIndex = loaded.indexOf("catalog-search.js");
     const loadedAppIndex = loaded.indexOf("app.js");
 
     assert.deepEqual(
+        loaded,
+        scriptSources,
+        "tests/setup.js must load the same scripts in the same order as index.html"
+    );
+    assert.deepEqual(
         loaded.slice(loadedCatalogControlsIndex, loadedAppIndex + 1),
-        ["catalog-controls.js", "catalog-page.js", "app.js"],
-        "the test harness must load catalog-controls.js, catalog-page.js and app.js in this exact order"
+        [
+            "catalog-controls.js",
+            "catalog-page.js",
+            "catalog-search.js",
+            "app.js",
+        ],
+        "the test harness must load catalog-controls.js, catalog-page.js, catalog-search.js and app.js in this exact order"
     );
 
     assert.equal(countToken(loaded, "genre-collections.js"), 1);
     assert.equal(countToken(loaded, "catalog-controls.js"), 1);
     assert.equal(countToken(loaded, "catalog-page.js"), 1);
+    assert.equal(countToken(loaded, "catalog-search.js"), 1);
     assert.equal(countToken(loaded, "app.js"), 1);
     assert.equal(
         loadedCatalogControlsIndex,
@@ -1475,9 +1527,14 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
         "catalog-page.js must immediately follow catalog-controls.js in the test harness"
     );
     assert.equal(
-        loadedAppIndex,
+        loadedCatalogSearchIndex,
         loadedCatalogPageIndex + 1,
-        "app.js must immediately follow catalog-page.js in the test harness"
+        "catalog-search.js must immediately follow catalog-page.js in the test harness"
+    );
+    assert.equal(
+        loadedAppIndex,
+        loadedCatalogSearchIndex + 1,
+        "app.js must immediately follow catalog-search.js in the test harness"
     );
     assert.ok(
         loadedGenreIndex > loaded.indexOf("account-shell.js"),
@@ -1492,6 +1549,10 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
         "catalog-page.js must load after catalog-controls.js in the test harness"
     );
     assert.ok(
+        loadedCatalogSearchIndex > loadedCatalogPageIndex,
+        "catalog-search.js must load after catalog-page.js in the test harness"
+    );
+    assert.ok(
         loadedAppIndex > loadedGenreIndex,
         "genre-collections.js must load before app.js in the test harness"
     );
@@ -1502,6 +1563,10 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
     assert.ok(
         loadedAppIndex > loadedCatalogPageIndex,
         "catalog-page.js must load before app.js in the test harness"
+    );
+    assert.ok(
+        loadedAppIndex > loadedCatalogSearchIndex,
+        "catalog-search.js must load before app.js in the test harness"
     );
     for (const name of featureScripts) {
         assert.equal(
@@ -1532,6 +1597,8 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
     assert.equal(countToken(coverageTargets, "catalog-controls.js"), 1);
     assert.equal(countToken(lintTargets, "catalog-page.js"), 1);
     assert.equal(countToken(coverageTargets, "catalog-page.js"), 1);
+    assert.equal(countToken(lintTargets, "catalog-search.js"), 1);
+    assert.equal(countToken(coverageTargets, "catalog-search.js"), 1);
 
     for (const name of featureScripts) {
         assert.equal(
@@ -1554,6 +1621,7 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
     assert.equal(countToken(dockerSources, "genre-collections.js"), 1);
     assert.equal(countToken(dockerSources, "catalog-controls.js"), 1);
     assert.equal(countToken(dockerSources, "catalog-page.js"), 1);
+    assert.equal(countToken(dockerSources, "catalog-search.js"), 1);
     assert.equal(
         countToken(dockerSources, "app.js"),
         1,
@@ -1577,9 +1645,23 @@ test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged
         1
     );
     assert.equal(
+        countToken(releaseArchives[0].sources, "catalog-search.js"),
+        1
+    );
+    assert.equal(
         countToken(releaseArchives[0].sources, "app.js"),
         1,
         "app.js must appear exactly once in the release static archive"
+    );
+    assert.equal(
+        dockerSources.indexOf("catalog-search.js"),
+        dockerSources.indexOf("catalog-page.js") + 1,
+        "catalog-search.js must immediately follow catalog-page.js in the Docker static COPY list"
+    );
+    assert.equal(
+        releaseArchives[0].sources.indexOf("catalog-search.js"),
+        releaseArchives[0].sources.indexOf("catalog-page.js") + 1,
+        "catalog-search.js must immediately follow catalog-page.js in the release static archive"
     );
 
     for (const name of featureScripts) {
@@ -1657,6 +1739,7 @@ function installWindowTimerSpy() {
 }
 
 async function openCatalogControls() {
+    const startingRequestId = app.state.searchRequestId;
     app.state.filters.limit = app.CONFIG.pageSize;
     app.ext.catalogControls.resetFilters();
     resetApi();
@@ -1671,6 +1754,7 @@ async function openCatalogControls() {
     await waitFor(
         () =>
             app.currentRoute().kind === "catalog" &&
+            app.state.searchRequestId > startingRequestId &&
             document.querySelector("#hero-search") &&
             document.querySelector("#filter-panel")
     );
@@ -3367,4 +3451,1454 @@ test("page-size select and stepper mirror every size, reset the page and add no 
         app.state.filters.limit = originalLimit;
         app.state.filters.page = originalPage;
     }
+});
+
+/* ---------- Поиск каталога (catalog-search.js) ---------- */
+
+async function openCatalogSearch() {
+    const input = await openCatalogControls();
+
+    app.state.catalogCache = null;
+    app.state.searchAbort?.abort();
+    app.state.searchAbort = null;
+    window.clearTimeout(app.state.searchTimer);
+    app.state.searchTimer = null;
+    document.getElementById("toast-region").replaceChildren();
+
+    return input;
+}
+
+function catalogStorageSnapshot(storage) {
+    const snapshot = {};
+
+    for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+
+        snapshot[key] = storage.getItem(key);
+    }
+
+    return snapshot;
+}
+
+test("catalogSearch registers exactly once and app adapters delegate to its public contract", () => {
+    const feature = app.ext.catalogSearch;
+
+    assert.ok(feature, "catalogSearch feature is not registered in ext");
+    assert.equal(feature.name, "catalogSearch");
+    assert.deepEqual(Object.keys(feature).sort(), [
+        "name",
+        "renderSearchResults",
+        "searchMovies",
+        "validateSearchFilters",
+    ]);
+    assert.equal(typeof feature.searchMovies, "function");
+    assert.equal(typeof feature.validateSearchFilters, "function");
+    assert.equal(typeof feature.renderSearchResults, "function");
+
+    const factories = globalThis.TREVIEWER_FEATURES.filter((factory) =>
+        /\bname:\s*["']catalogSearch["']/.test(String(factory))
+    );
+
+    assert.equal(
+        factories.length,
+        1,
+        "catalogSearch must register exactly once"
+    );
+
+    const originalRender = feature.renderSearchResults;
+    const originalValidate = feature.validateSearchFilters;
+    const rendered = [];
+    let validations = 0;
+
+    feature.renderSearchResults = function (result) {
+        rendered.push(result);
+        return "rendered";
+    };
+    feature.validateSearchFilters = function () {
+        validations += 1;
+        return "validated";
+    };
+
+    try {
+        const result = { docs: [film(7001)] };
+
+        assert.equal(app.renderSearchResults(result), "rendered");
+        assert.deepEqual(rendered, [result]);
+        assert.equal(app.validateSearchFilters(), "validated");
+        assert.equal(validations, 1);
+    } finally {
+        feature.renderSearchResults = originalRender;
+        feature.validateSearchFilters = originalValidate;
+    }
+});
+
+test("a text search serializes the encoded query, omits filters and keeps request headers and signal", async () => {
+    await openCatalogSearch();
+
+    const feature = app.ext.catalogSearch;
+    const query = "  Фильм & сериал? 100%  ";
+
+    app.state.filters.query = query;
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+    app.state.filters.yearFrom = "1999";
+    app.state.filters.ratingTo = "8.5";
+    app.state.filters.type = "movie";
+    app.state.filters.sort = "year_asc";
+    app.state.filters.genre = ["драма"];
+    app.state.filters.country = ["Россия"];
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [film(7002)], total: 1, page: 1, total_pages: 1 },
+        })
+    );
+
+    const before = searchRequests().length;
+    const returned = feature.searchMovies(true);
+
+    assert.equal(typeof returned.then, "function");
+    await returned;
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7002']")
+    );
+
+    const requests = searchRequests().slice(before);
+    const request = requests.at(-1);
+    const expected = new URLSearchParams([
+        ["query", query],
+        ["page", "1"],
+        ["limit", "50"],
+    ]);
+
+    assert.equal(requests.length, 1);
+    assert.equal(request.key, "GET /api/v1/movies/search");
+    assert.equal(request.url.pathname, "/api/v1/movies/search");
+    assert.equal(request.url.search, `?${expected}`);
+    assert.deepEqual([...request.url.searchParams.keys()], [
+        "query",
+        "page",
+        "limit",
+    ]);
+    assert.equal(request.url.searchParams.get("query"), query);
+    assert.equal(request.url.searchParams.has("year_from"), false);
+    assert.equal(request.url.searchParams.has("rating_to"), false);
+    assert.equal(request.url.searchParams.has("type"), false);
+    assert.equal(request.url.searchParams.has("sort"), false);
+    assert.equal(request.url.searchParams.has("genre"), false);
+    assert.equal(request.url.searchParams.has("country"), false);
+    assert.match(request.url.search, /%D0%A4/);
+    assert.equal(request.url.search.includes("Фильм"), false);
+    assert.equal(request.init.method, "GET");
+    assert.equal(request.init.credentials, "same-origin");
+    assert.equal(request.init.headers.get("Accept"), "application/json");
+    assert.equal(request.init.headers.get("X-Requested-With"), "treviewer");
+    assert.equal(request.init.headers.has("Authorization"), false);
+    assert.ok(request.init.signal, "the catalog request must carry a signal");
+    assert.equal(request.init.signal.aborted, false);
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "1 фильм"
+    );
+});
+
+test("a filter-only search serializes ordered filters, encodes values and omits empty inputs", async () => {
+    await openCatalogSearch();
+
+    app.state.filters.query = "";
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+    app.state.filters.yearFrom = "2000";
+    app.state.filters.yearTo = "";
+    app.state.filters.ratingFrom = "";
+    app.state.filters.ratingTo = "8.5";
+    app.state.filters.type = "movie";
+    app.state.filters.sort = "year_asc";
+    app.state.filters.genre = ["драма", "реальное ТВ"];
+    app.state.filters.country = ["Россия", "Франция"];
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: {
+                docs: Array.from({ length: 26 }, (_, index) => film(index + 1)),
+                total: 26,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+
+    const before = searchRequests().length;
+
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/1']")
+    );
+
+    const request = searchRequests().slice(before).at(-1);
+    const expected = new URLSearchParams();
+
+    expected.set("page", "1");
+    expected.set("limit", "50");
+    expected.set("year_from", "2000");
+    expected.set("rating_to", "8.5");
+    expected.set("type", "movie");
+    expected.set("sort", "year_asc");
+    expected.append("genre", "драма");
+    expected.append("genre", "реальное ТВ");
+    expected.append("country", "Россия");
+    expected.append("country", "Франция");
+
+    assert.equal(request.url.pathname, "/api/v1/movies/search");
+    assert.equal(request.url.search, `?${expected}`);
+    assert.deepEqual(
+        [...request.url.searchParams.keys()],
+        [...expected.keys()],
+        "the filter order and repeated values must stay stable"
+    );
+    assert.equal(request.url.searchParams.has("query"), false);
+    assert.equal(request.url.searchParams.has("year_to"), false);
+    assert.equal(request.url.searchParams.has("rating_from"), false);
+    assert.deepEqual(request.url.searchParams.getAll("genre"), [
+        "драма",
+        "реальное ТВ",
+    ]);
+    assert.deepEqual(request.url.searchParams.getAll("country"), [
+        "Россия",
+        "Франция",
+    ]);
+    assert.equal(request.url.search.includes("реальное ТВ"), false);
+    assert.equal(
+        document.querySelectorAll("#movie-grid .movie-card").length,
+        25
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "26 фильмов"
+    );
+});
+
+test("invalid filter ranges throw and searchMovies shows a toast without requesting", async () => {
+    await openCatalogSearch();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const before = searchRequests().length;
+
+    app.state.filters.yearFrom = "2010";
+    app.state.filters.yearTo = "2000";
+
+    assert.throws(
+        () => app.validateSearchFilters(),
+        /Проверьте диапазон годов\./
+    );
+    assert.equal(
+        await app.ext.catalogSearch.searchMovies(true),
+        undefined,
+        "an invalid search must resolve without a result"
+    );
+    assert.equal(
+        searchRequests().length,
+        before,
+        "invalid filters must not start a request"
+    );
+    assert.match(
+        document.querySelector("#toast-region .toast.error").textContent,
+        /Проверьте диапазон годов\./
+    );
+
+    document.getElementById("toast-region").replaceChildren();
+    app.state.filters.yearFrom = "";
+    app.state.filters.yearTo = "";
+    app.state.filters.ratingFrom = "11";
+
+    assert.throws(
+        () => app.validateSearchFilters(),
+        /Проверьте диапазон рейтинга от 0 до 10\./
+    );
+    assert.equal(await app.ext.catalogSearch.searchMovies(true), undefined);
+    assert.equal(searchRequests().length, before);
+    assert.match(
+        document.querySelector("#toast-region .toast.error").textContent,
+        /Проверьте диапазон рейтинга от 0 до 10\./
+    );
+});
+
+test("an API failure renders the error state and a retry fetches fresh results", async () => {
+    await openCatalogSearch();
+
+    app.state.filters.query = "catalog-retry";
+    let attempt = 0;
+
+    mockApi("GET /api/v1/movies/search", () => {
+        attempt += 1;
+
+        if (attempt === 1) {
+            return json(500, {
+                error: { message: "Каталог недоступен" },
+            });
+        }
+
+        return json(200, {
+            data: {
+                docs: [film(7101)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        });
+    });
+
+    const before = searchRequests().length;
+
+    await app.ext.catalogSearch.searchMovies(true);
+
+    const error = document.querySelector("#movie-grid .error-state");
+
+    assert.ok(error);
+    assert.match(error.textContent, /Каталог недоступен/);
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "Ошибка загрузки"
+    );
+    assert.equal(searchRequests().length, before + 1);
+
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7101']")
+    );
+
+    assert.equal(attempt, 2);
+    assert.equal(searchRequests().length, before + 2);
+    assert.equal(document.querySelector("#movie-grid .error-state"), null);
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "1 фильм"
+    );
+});
+
+test("the visible-page cache reuses pages and reordered chips but refetches changed filters", async () => {
+    await openCatalogSearch();
+
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        const page = Number(url.searchParams.get("page"));
+        const limit = Number(url.searchParams.get("limit"));
+
+        assert.equal(limit, 50);
+
+        const start = (page - 1) * 50 + 1;
+        const count = Math.max(0, Math.min(limit, 61 - start));
+        const docs = Array.from({ length: count }, (_, index) =>
+            film(start + index)
+        );
+
+        return json(200, {
+            data: { docs, total: 60, page, total_pages: 2 },
+        });
+    });
+
+    app.state.filters.query = "catalog-cache-key";
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+    app.state.filters.genre = ["драма", "комедия"];
+    app.state.filters.country = ["Россия", "Франция"];
+
+    const before = searchRequests().length;
+
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/25']")
+    );
+    assert.equal(searchRequests().length, before + 1);
+
+    app.state.filters.page = 2;
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/50']")
+    );
+    assert.equal(searchRequests().length, before + 2);
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card").getAttribute("href"),
+        "#/movie/26"
+    );
+
+    app.state.filters.page = 1;
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/1']")
+    );
+    assert.equal(
+        searchRequests().length,
+        before + 2,
+        "returning to a cached page must not request again"
+    );
+
+    app.state.filters.genre = ["комедия", "драма"];
+    await app.ext.catalogSearch.searchMovies(true);
+    assert.equal(
+        searchRequests().length,
+        before + 2,
+        "reordering chip values must not change the cache key"
+    );
+
+    app.state.filters.sort = "year_asc";
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/1']")
+    );
+
+    assert.equal(
+        searchRequests().length,
+        before + 3,
+        "changing a filter must miss the visible-page cache"
+    );
+    assert.deepEqual(
+        searchRequests()
+            .slice(before)
+            .map(({ url }) => [
+                url.searchParams.get("page"),
+                url.searchParams.get("limit"),
+            ]),
+        [
+            ["1", "50"],
+            ["2", "50"],
+            ["1", "50"],
+        ]
+    );
+});
+
+test("invalid catalog payloads render the empty state and search adds no persistence", async () => {
+    await openCatalogSearch();
+
+    const localBefore = catalogStorageSnapshot(window.localStorage);
+    const sessionBefore = catalogStorageSnapshot(window.sessionStorage);
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: {
+                docs: "not-an-array",
+                total: "not-a-number",
+                page: 1,
+                total_pages: 0,
+            },
+        })
+    );
+
+    const before = searchRequests().length;
+
+    await app.ext.catalogSearch.searchMovies(true);
+
+    assert.equal(searchRequests().length, before + 1);
+    assert.match(
+        document.querySelector("#movie-grid").textContent,
+        /Ничего не найдено/
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "Нет результатов"
+    );
+    assert.equal(
+        document.querySelector("#pagination").children.length,
+        0
+    );
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+    assert.ok(app.state.catalogCache);
+    assert.equal(app.state.catalogCache.total, 0);
+    assert.equal(app.state.catalogCache.exhausted, true);
+    assert.deepEqual(app.state.catalogCache.eligible, []);
+
+    app.state.filters.page = 2;
+    await app.ext.catalogSearch.searchMovies(true);
+
+    assert.equal(
+        searchRequests().length,
+        before + 1,
+        "the exhausted in-memory cache must serve the next page without storage"
+    );
+    assert.deepEqual(
+        catalogStorageSnapshot(window.localStorage),
+        localBefore,
+        "catalog search must not add local storage"
+    );
+    assert.deepEqual(
+        catalogStorageSnapshot(window.sessionStorage),
+        sessionBefore,
+        "catalog search must not add session storage"
+    );
+});
+
+test("a poster failure refreshes cached results without a new request or stale card", async () => {
+    await openCatalogSearch();
+
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        assert.equal(url.searchParams.get("page"), "1");
+        assert.equal(url.searchParams.get("limit"), "50");
+
+        return json(200, {
+            data: {
+                docs: Array.from({ length: 26 }, (_, index) => film(index + 1)),
+                total: 26,
+                page: 1,
+                total_pages: 1,
+            },
+        });
+    });
+
+    const before = searchRequests().length;
+
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/1']")
+    );
+
+    const card = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/1']"
+    );
+    const image = card.querySelector("img");
+
+    assert.equal(image.getAttribute("src"), "https://img.example/1-preview.jpg");
+    image.dispatchEvent(new window.Event("error"));
+    assert.equal(image.getAttribute("src"), "https://img.example/1.jpg");
+    image.dispatchEvent(new window.Event("error"));
+
+    await waitFor(() => {
+        const cards = document.querySelectorAll("#movie-grid .movie-card");
+
+        return (
+            cards.length === 25 &&
+            document.querySelector(
+                "#movie-grid .movie-card[href='#/movie/2']"
+            ) &&
+            !document.querySelector(
+                "#movie-grid .movie-card[href='#/movie/1']"
+            )
+        );
+    });
+
+    const hrefs = [...document.querySelectorAll("#movie-grid .movie-card")].map(
+        (item) => item.getAttribute("href")
+    );
+
+    assert.equal(hrefs.length, 25);
+    assert.equal(new Set(hrefs).size, 25);
+    assert.equal(hrefs[0], "#/movie/2");
+    assert.equal(hrefs.at(-1), "#/movie/26");
+    assert.equal(
+        searchRequests().length,
+        before + 1,
+        "the poster refresh must reuse the visible-page cache"
+    );
+    assert.equal(
+        app.state.catalogCache.eligible.some(
+            (movie) => Number(movie.id) === 1
+        ),
+        false
+    );
+    assert.equal(app.state.catalogCache.eligible.length, 25);
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "25 фильмов"
+    );
+});
+
+test("re-rendering the catalog page invalidates the visible-page cache and refetches", async () => {
+    await openCatalogSearch();
+
+    app.state.filters.query = "catalog-cache-invalidation";
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: {
+                docs: [film(7201)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+
+    const before = searchRequests().length;
+
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7201']")
+    );
+
+    const oldCache = app.state.catalogCache;
+
+    assert.ok(oldCache);
+    assert.equal(searchRequests().length, before + 1);
+
+    await app.ext.catalogPage.render({ skipHealth: true });
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7201']")
+    );
+
+    assert.equal(
+        searchRequests().length,
+        before + 2,
+        "the catalog page must clear the visible-page cache before searching"
+    );
+    assert.notEqual(app.state.catalogCache, oldCache);
+    assert.ok(app.state.catalogCache);
+});
+
+test("a replaced search aborts the previous signal and ignores its late success", async () => {
+    await openCatalogSearch();
+
+    const pending = [];
+
+    mockApi("GET /api/v1/movies/search", ({ init }) =>
+        new Promise((resolve) => {
+            pending.push({ signal: init.signal, resolve });
+        })
+    );
+
+    app.state.filters.query = "catalog-replaced-old";
+
+    const before = searchRequests().length;
+    const first = app.ext.catalogSearch.searchMovies(true);
+
+    await waitFor(() => pending.length === 1);
+
+    app.state.filters.query = "catalog-replaced-new";
+
+    const second = app.ext.catalogSearch.searchMovies(true);
+
+    await waitFor(() => pending.length === 2);
+
+    assert.equal(pending[0].signal.aborted, true);
+
+    pending[0].resolve(
+        json(200, {
+            data: {
+                docs: [film(7301)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+    await flush(20);
+
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7301']"),
+        null,
+        "a late success from the replaced request must not render"
+    );
+
+    pending[1].resolve(
+        json(200, {
+            data: {
+                docs: [film(7302)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+    await Promise.all([first, second]);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7302']")
+    );
+
+    assert.equal(
+        document.querySelectorAll("#movie-grid .movie-card").length,
+        1
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7301']"),
+        null
+    );
+    assert.equal(searchRequests().length, before + 2);
+});
+
+test("leaving the catalog aborts the pending search and a late success cannot mutate the new route", async () => {
+    await openCatalogSearch();
+
+    let resolveLate;
+    let signal;
+
+    mockApi("GET /api/v1/movies/search", ({ init }) =>
+        new Promise((resolve) => {
+            signal = init.signal;
+            resolveLate = resolve;
+        })
+    );
+
+    app.state.filters.query = "catalog-route-exit-success";
+
+    const before = searchRequests().length;
+    const pendingSearch = app.ext.catalogSearch.searchMovies(true);
+
+    await waitFor(() => resolveLate && signal);
+    assert.equal(searchRequests().length, before + 1);
+
+    await openHash("#/profile");
+    await waitFor(
+        () =>
+            app.currentRoute().kind === "profile" &&
+            document.querySelector(".account")
+    );
+
+    assert.equal(signal.aborted, true);
+
+    resolveLate(
+        json(200, {
+            data: {
+                docs: [film(7401)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+    await flush(20);
+    await pendingSearch;
+
+    assert.equal(app.currentRoute().kind, "profile");
+    assert.ok(document.querySelector(".account"));
+    assert.equal(document.querySelector("#movie-grid"), null);
+    assert.equal(document.querySelectorAll(".movie-card").length, 0);
+});
+
+test("leaving the catalog lets a late failure resolve without touching the account route", async () => {
+    await openCatalogSearch();
+
+    let rejectLate;
+    let signal;
+
+    mockApi("GET /api/v1/movies/search", ({ init }) =>
+        new Promise((resolve, reject) => {
+            signal = init.signal;
+            rejectLate = reject;
+        })
+    );
+
+    app.state.filters.query = "catalog-route-exit-failure";
+
+    const pendingSearch = app.ext.catalogSearch.searchMovies(true);
+
+    await waitFor(() => rejectLate && signal);
+
+    await openHash("#/profile");
+    await waitFor(
+        () => app.currentRoute().kind === "profile" && signal.aborted
+    );
+    const main = document.querySelector("#main-content");
+    const mainBeforeLateFailure = main.innerHTML;
+    const toastBeforeLateFailure = document.querySelector("#toast-region").innerHTML;
+
+    rejectLate(new Error("сеть недоступна"));
+    await flush(20);
+    await pendingSearch;
+
+    assert.equal(app.currentRoute().kind, "profile");
+    assert.equal(main.innerHTML, mainBeforeLateFailure);
+    assert.equal(
+        document.querySelector("#toast-region").innerHTML,
+        toastBeforeLateFailure,
+        "the abandoned catalog error must not mutate the toast region"
+    );
+});
+
+test("leaving the catalog cancels a pending debounce before it can request", async () => {
+    const input = await openCatalogSearch();
+    const timers = installWindowTimerSpy();
+    let scheduled;
+
+    try {
+        input.value = "catalog-debounce-route-exit";
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+        const pendingTimers = timers.pending();
+
+        assert.equal(pendingTimers.length, 1);
+        assert.equal(pendingTimers[0].delay, app.CONFIG.searchDebounceMs);
+
+        [scheduled] = pendingTimers;
+
+        const before = searchRequests().length;
+
+        window.history.replaceState(null, "", "#/profile");
+        window.dispatchEvent(new window.Event("hashchange"));
+        await waitFor(
+            () =>
+                app.currentRoute().kind === "profile" &&
+                app.state.searchTimer === null
+        );
+
+        assert.equal(app.state.searchTimer, null);
+        assert.equal(
+            timers
+                .pending()
+                .filter(({ delay }) => delay === app.CONFIG.searchDebounceMs)
+                .length,
+            0,
+            "route exit must clear the pending catalog debounce"
+        );
+
+        scheduled.callback();
+        await flush(20);
+
+        assert.equal(searchRequests().length, before);
+        assert.equal(app.currentRoute().kind, "profile");
+    } finally {
+        timers.restore();
+        app.state.searchTimer = null;
+    }
+});
+
+test("catalog search moves from skeletons to ordered results and the server-derived count", async () => {
+    await openCatalogSearch();
+
+    app.state.filters.query = "catalog-results-dom";
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+
+    let finish;
+    mockApi("GET /api/v1/movies/search", () =>
+        new Promise((resolve) => {
+            finish = resolve;
+        })
+    );
+
+    const before = searchRequests().length;
+    const pendingSearch = app.ext.catalogSearch.searchMovies(true);
+
+    await waitFor(() => finish && searchRequests().length > before);
+
+    assert.equal(searchRequests().length, before + 1);
+    assert.equal(document.querySelectorAll("#movie-grid .skeleton").length, 10);
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "Загрузка…"
+    );
+    assert.equal(document.querySelector("#pagination").children.length, 0);
+
+    finish(
+        json(200, {
+            data: {
+                docs: [film(8101), film(8102), film(8103)],
+                total: 3,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+
+    await pendingSearch;
+    await waitFor(
+        () => document.querySelectorAll("#movie-grid .movie-card").length === 3
+    );
+
+    assert.deepEqual(
+        [...document.querySelectorAll("#movie-grid .movie-card")].map((card) =>
+            card.getAttribute("href")
+        ),
+        ["#/movie/8101", "#/movie/8102", "#/movie/8103"],
+        "catalog results must keep the provider order"
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "3 фильма"
+    );
+});
+
+test("pagination keeps Russian labels, disabled boundaries and cached page delegation", async () => {
+    await openCatalogSearch();
+
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+    app.state.catalogCache = null;
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: {
+                docs: Array.from({ length: 30 }, (_, index) =>
+                    film(index + 8201)
+                ),
+                total: 30,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+
+    renderResults(
+        Array.from({ length: 30 }, (_, index) => film(index + 8201)),
+        { page: 1, total: 30, total_pages: 2 }
+    );
+
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 25);
+    assert.equal(
+        document.querySelector("#pagination span").textContent,
+        "1 / 2"
+    );
+
+    let buttons = document.querySelectorAll("#pagination button");
+
+    assert.equal(buttons.length, 2);
+    assert.equal(buttons[0].textContent, "← Назад");
+    assert.equal(buttons[1].textContent, "Вперёд →");
+    assert.equal(buttons[0].disabled, true);
+    assert.equal(buttons[1].disabled, false);
+
+    const before = searchRequests().length;
+
+    buttons[1].click();
+    await waitFor(
+        () =>
+            document.querySelector("#pagination span")?.textContent ===
+                "2 / 2" &&
+            document.querySelectorAll("#movie-grid .movie-card").length === 5
+    );
+
+    assert.equal(app.state.filters.page, 2);
+    assert.ok(
+        searchRequests().length > before,
+        "the next control must delegate a search"
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card").getAttribute("href"),
+        "#/movie/8226"
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "30 фильмов"
+    );
+
+    buttons = document.querySelectorAll("#pagination button");
+    assert.equal(buttons[0].disabled, false);
+    assert.equal(buttons[1].disabled, true);
+
+    const afterForward = searchRequests().length;
+
+    buttons[0].click();
+    await waitFor(
+        () =>
+            document.querySelector("#pagination span")?.textContent ===
+                "1 / 2" &&
+            document.querySelectorAll("#movie-grid .movie-card").length === 25
+    );
+
+    assert.equal(app.state.filters.page, 1);
+    assert.equal(
+        searchRequests().length,
+        afterForward,
+        "returning to the cached page must not request again"
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card").getAttribute("href"),
+        "#/movie/8201"
+    );
+});
+
+test("an emptied filtered page keeps its Russian count and pagination boundaries", async () => {
+    await openCatalogSearch();
+
+    renderResults([film(8301, { name: "   " })], {
+        page: 2,
+        total: 40,
+        total_pages: 2,
+    });
+
+    assert.match(
+        document.querySelector("#movie-grid").textContent,
+        /На этой странице нет фильмов/
+    );
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "40 фильмов"
+    );
+    assert.equal(
+        document.querySelector("#pagination span").textContent,
+        "2 / 2"
+    );
+
+    const buttons = document.querySelectorAll("#pagination button");
+
+    assert.equal(buttons[0].textContent, "← Назад");
+    assert.equal(buttons[1].textContent, "Вперёд →");
+    assert.equal(buttons[0].disabled, false);
+    assert.equal(buttons[1].disabled, true);
+});
+
+test("starting a new search closes the open result preview before replacing cards", async () => {
+    await openCatalogSearch();
+
+    mockApi("GET /api/v1/movies/8401", () =>
+        json(200, { data: film(8401) })
+    );
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: {
+                docs: [film(8402)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+
+    renderResults([film(8401)]);
+
+    const card = await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/8401']")
+    );
+
+    card.click();
+    await waitFor(() => document.querySelector("#film-preview"));
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+
+    app.state.filters.query = "catalog-preview-replacement";
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/8402']")
+    );
+
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/8401']"),
+        null
+    );
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 1);
+});
+
+test("an empty filter set serializes only page and limit and keeps the validation adapter return", async () => {
+    await openCatalogSearch();
+
+    app.state.filters.query = "";
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+    app.state.filters.yearFrom = "";
+    app.state.filters.yearTo = "";
+    app.state.filters.ratingFrom = "";
+    app.state.filters.ratingTo = "";
+    app.state.filters.type = "";
+    app.state.filters.sort = "";
+    app.state.filters.genre = [];
+    app.state.filters.country = [];
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: {
+                docs: [film(7501)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+
+    const before = searchRequests().length;
+
+    assert.equal(app.validateSearchFilters(), undefined);
+
+    const returned = app.ext.catalogSearch.searchMovies(true);
+
+    assert.equal(typeof returned.then, "function");
+    assert.equal(await returned, undefined);
+
+    const requests = searchRequests().slice(before);
+    const request = requests.at(-1);
+
+    assert.equal(requests.length, 1);
+    assert.equal(request.url.pathname, "/api/v1/movies/search");
+    assert.equal(request.url.search, "?page=1&limit=50");
+    assert.deepEqual([...request.url.searchParams.keys()], ["page", "limit"]);
+
+    for (const name of [
+        "query",
+        "year_from",
+        "year_to",
+        "rating_from",
+        "rating_to",
+        "type",
+        "sort",
+        "genre",
+        "country",
+    ]) {
+        assert.equal(
+            request.url.searchParams.has(name),
+            false,
+            `${name} must be omitted when empty`
+        );
+    }
+
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7501']")
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "1 фильм"
+    );
+});
+
+test("non-integer years and out-of-range ratings block requests through the validation adapter", async () => {
+    await openCatalogSearch();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const before = searchRequests().length;
+
+    app.state.filters.yearFrom = "2010.5";
+
+    assert.throws(
+        () => app.validateSearchFilters(),
+        /Проверьте диапазон годов\./
+    );
+    assert.equal(await app.ext.catalogSearch.searchMovies(true), undefined);
+    assert.equal(
+        searchRequests().length,
+        before,
+        "a non-integer year must not start a request"
+    );
+    assert.match(
+        document.querySelector("#toast-region .toast.error").textContent,
+        /Проверьте диапазон годов\./
+    );
+
+    document.getElementById("toast-region").replaceChildren();
+    app.state.filters.yearFrom = "";
+    app.state.filters.ratingTo = "-0.1";
+
+    assert.throws(
+        () => app.validateSearchFilters(),
+        /Проверьте диапазон рейтинга от 0 до 10\./
+    );
+    assert.equal(await app.ext.catalogSearch.searchMovies(true), undefined);
+    assert.equal(
+        searchRequests().length,
+        before,
+        "an out-of-range rating must not start a request"
+    );
+    assert.match(
+        document.querySelector("#toast-region .toast.error").textContent,
+        /Проверьте диапазон рейтинга от 0 до 10\./
+    );
+});
+
+test("the visible-page cache misses on query and page-size changes while repeated searches reuse results", async () => {
+    await openCatalogSearch();
+
+    const firstQuery = "catalog-cache-limit-first";
+    const secondQuery = "catalog-cache-limit-second";
+
+    mockApi("GET /api/v1/movies/search", ({ url }) => {
+        const query = url.searchParams.get("query");
+
+        return json(200, {
+            data: {
+                docs: [film(query === firstQuery ? 7601 : 7602)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        });
+    });
+
+    app.state.filters.query = firstQuery;
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+
+    const before = searchRequests().length;
+
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7601']")
+    );
+    assert.equal(searchRequests().length, before + 1);
+
+    await app.ext.catalogSearch.searchMovies(true);
+    assert.equal(
+        searchRequests().length,
+        before + 1,
+        "repeating the same filters must reuse the visible-page cache"
+    );
+    assert.ok(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7601']")
+    );
+
+    app.state.filters.limit = 50;
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7601']")
+    );
+    assert.equal(
+        searchRequests().length,
+        before + 2,
+        "changing the page size must change the cache key"
+    );
+    assert.equal(
+        searchRequests().at(-1).url.searchParams.get("limit"),
+        "50"
+    );
+
+    app.state.filters.query = secondQuery;
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7602']")
+    );
+    assert.equal(
+        searchRequests().length,
+        before + 3,
+        "changing the query must miss the previous cache"
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7601']"),
+        null
+    );
+
+    app.state.filters.query = firstQuery;
+    await app.ext.catalogSearch.searchMovies(true);
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7601']")
+    );
+    assert.equal(
+        searchRequests().length,
+        before + 4,
+        "the replaced cache key must not be resurrected"
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "1 фильм"
+    );
+});
+
+test("a late failure from a replaced request cannot overwrite the newer results", async () => {
+    await openCatalogSearch();
+
+    const pending = [];
+
+    mockApi("GET /api/v1/movies/search", ({ init }) =>
+        new Promise((resolve, reject) => {
+            pending.push({ signal: init.signal, resolve, reject });
+        })
+    );
+
+    app.state.filters.query = "catalog-replaced-failure-old";
+
+    const before = searchRequests().length;
+    const first = app.ext.catalogSearch.searchMovies(true);
+
+    await waitFor(() => pending.length === 1);
+
+    app.state.filters.query = "catalog-replaced-failure-new";
+
+    const second = app.ext.catalogSearch.searchMovies(true);
+
+    await waitFor(() => pending.length === 2);
+
+    assert.equal(
+        pending[0].signal.aborted,
+        true,
+        "replacing a search must abort its signal"
+    );
+    assert.equal(pending[1].signal.aborted, false);
+    assert.equal(
+        app.state.searchAbort.signal.aborted,
+        false,
+        "the active request controller must stay un-aborted"
+    );
+
+    pending[1].resolve(
+        json(200, {
+            data: {
+                docs: [film(7701)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+    await second;
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7701']")
+    );
+
+    pending[0].reject(new Error("старый сбой"));
+    await flush(20);
+    await first;
+
+    assert.equal(app.currentRoute().kind, "catalog");
+    assert.equal(
+        document.querySelector("#movie-grid .error-state"),
+        null,
+        "a late failure from the replaced request must not render an error"
+    );
+    assert.ok(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7701']")
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7700']"),
+        null
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "1 фильм"
+    );
+    assert.equal(searchRequests().length, before + 2);
+});
+
+test("a non-forced search on a collection route is a no-op that keeps collection results", async () => {
+    resetApi();
+    mockApi("GET /api/v1/movies/collections", () =>
+        collectionResponse([film(7801, { year: 2001 })])
+    );
+
+    await openHash(app.collectionHash("драма"));
+
+    const card = await waitFor(() =>
+        document.querySelector(
+            "#movie-grid .movie-card[href='#/movie/7801']"
+        )
+    );
+
+    assert.equal(app.currentRoute().kind, "collection");
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: {
+                docs: [film(7802)],
+                total: 1,
+                page: 1,
+                total_pages: 1,
+            },
+        })
+    );
+
+    const before = searchRequests().length;
+    const returned = app.ext.catalogSearch.searchMovies();
+
+    assert.equal(typeof returned.then, "function");
+    assert.equal(await returned, undefined);
+    assert.equal(
+        searchRequests().length,
+        before,
+        "the catalog route guard must block a non-forced search"
+    );
+    assert.equal(app.currentRoute().kind, "collection");
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7801']"),
+        card
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card[href='#/movie/7802']"),
+        null
+    );
+    assert.equal(document.querySelector("#movie-grid .error-state"), null);
+});
+
+test("pagination through the real controls closes the open preview and keeps the server count and order", async () => {
+    await openCatalogSearch();
+
+    app.state.filters.query = "catalog-pagination-preview";
+    app.state.filters.page = 1;
+    app.state.filters.limit = 25;
+
+    const docs = Array.from({ length: 30 }, (_, index) => film(8501 + index));
+
+    mockApi("GET /api/v1/movies/8501", () =>
+        json(200, { data: film(8501) })
+    );
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs, total: 30, page: 1, total_pages: 1 },
+        })
+    );
+
+    renderResults(docs, { page: 1, total: 30, total_pages: 2 });
+
+    let buttons = document.querySelectorAll("#pagination button");
+
+    assert.equal(buttons.length, 2);
+    assert.equal(buttons[0].textContent, "← Назад");
+    assert.equal(buttons[1].textContent, "Вперёд →");
+    assert.equal(buttons[0].disabled, true);
+    assert.equal(buttons[1].disabled, false);
+    assert.equal(
+        document.querySelector("#pagination span").textContent,
+        "1 / 2"
+    );
+
+    const card = document.querySelector(
+        "#movie-grid .movie-card[href='#/movie/8501']"
+    );
+
+    assert.ok(card);
+    card.click();
+    await waitFor(() => document.querySelector("#film-preview"));
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+
+    const before = searchRequests().length;
+
+    document.querySelectorAll("#pagination button")[1].click();
+
+    await waitFor(
+        () =>
+            document.querySelector("#pagination span")?.textContent ===
+                "2 / 2" &&
+            document.querySelectorAll("#movie-grid .movie-card").length === 5
+    );
+
+    assert.equal(document.querySelector("#film-preview"), null);
+    assert.equal(app.state.filters.page, 2);
+    assert.equal(
+        searchRequests().length,
+        before + 1,
+        "the next control must delegate exactly one search"
+    );
+    assert.equal(
+        document.querySelector("#result-count").textContent,
+        "30 фильмов",
+        "the count must come from the server total, not the visible cards"
+    );
+    assert.deepEqual(
+        [...document.querySelectorAll("#movie-grid .movie-card")].map((item) =>
+            item.getAttribute("href")
+        ),
+        Array.from({ length: 5 }, (_, index) => `#/movie/${8526 + index}`)
+    );
+    assert.equal(
+        searchRequests().at(-1).url.searchParams.get("page"),
+        "1",
+        "the page-two preview must be assembled from the first API batch"
+    );
+
+    buttons = document.querySelectorAll("#pagination button");
+    assert.equal(buttons[0].disabled, false);
+    assert.equal(buttons[1].disabled, true);
+
+    const afterForward = searchRequests().length;
+
+    buttons[0].click();
+
+    await waitFor(
+        () =>
+            document.querySelector("#pagination span")?.textContent ===
+                "1 / 2" &&
+            document.querySelectorAll("#movie-grid .movie-card").length === 25
+    );
+
+    assert.equal(app.state.filters.page, 1);
+    assert.equal(
+        searchRequests().length,
+        afterForward,
+        "returning to the cached first page must not request again"
+    );
+    assert.equal(
+        document.querySelector("#movie-grid .movie-card").getAttribute("href"),
+        "#/movie/8501"
+    );
 });

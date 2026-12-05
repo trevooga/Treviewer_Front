@@ -1777,6 +1777,7 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         genreCollections: "genre-collections.js",
         catalogControls: "catalog-controls.js",
         catalogPage: "catalog-page.js",
+        catalogSearch: "catalog-search.js",
     };
     const featureOrder = Object.values(featureFiles);
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
@@ -1852,9 +1853,24 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         browserScripts.indexOf("catalog-page.js") < appIndex,
         "catalog-page.js must load before app.js"
     );
+    assert.equal(
+        browserScripts.filter((src) => src === "catalog-search.js").length,
+        1,
+        "index.html must reference catalog-search.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("catalog-search.js") > browserScripts.indexOf("catalog-page.js"),
+        "catalog-search.js must load after catalog-page.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("catalog-search.js") < appIndex,
+        "catalog-search.js must load before app.js"
+    );
+
+    const registryNames = Object.keys(app.ext);
 
     assert.deepEqual(
-        Object.keys(app.ext).sort(),
+        [...registryNames].sort(),
         Object.keys(featureFiles).sort(),
         "the registered feature set changed without updating the load-order check"
     );
@@ -1937,6 +1953,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         harnessRequires.indexOf("catalog-page.js") < harnessAppIndex,
         "catalog-page.js must be required before app.js"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "catalog-search.js").length,
+        1,
+        "tests/setup.js must require catalog-search.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("catalog-search.js") > harnessRequires.indexOf("catalog-page.js"),
+        "catalog-search.js must be required after catalog-page.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("catalog-search.js") < harnessAppIndex,
+        "catalog-search.js must be required before app.js"
     );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(
