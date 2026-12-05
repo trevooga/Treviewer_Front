@@ -6,6 +6,21 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-05T23:04:35+03:00 — openai/gpt-6.2-sol
+
+- Task ID: treviewer-catalog-cards-extraction-phase11
+- Role: supervisor
+- Start branch: codex/run-vk96prvc-treviewer
+- Base HEAD: `2c0cfab9676fe65c2784dfeac392cc187d87774f`
+- End branch: codex/run-dhz7jfgv-treviewer
+- End HEAD: `dc09738c265a1648f7b9f0246d4b5a610e0bc923`
+- Result commit: dc09738c265a1648f7b9f0246d4b5a610e0bc923
+- Status: done
+- Outcome: extracted inline previews, cards, and poster rendering into `catalog-cards.js`; `app.js` fell from 2,751 to 2,517 lines (-234). Added card/preview and grid/list regressions; updated module wiring and project map.
+- Tests: npm ci, lint, coverage 230/230, diff check, Qwen tester, Docker build/HTTP smoke passed. Gemini Flash Lite focused read-only review approved. Automated review transport failed with `Invalid or oversized text`; focused review completed.
+- Changed components: `catalogCards` in `catalog-cards.js`; app adapters in `app.js`; loaders/package/release in `index.html`, `tests/setup.js`, `package.json`, `Dockerfile`, `.github/workflows/release.yml`; tests in `tests/catalog.test.js`/`tests/account.test.js`; `PROJECT_MAP.md`.
+
+
 ## 2026-12-05 — OpenCode developer / deepseek/deepseek-flash
 
 - Task ID: treviewer-catalog-search-extraction-phase10
