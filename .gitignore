@@ -6,3 +6,5 @@ coverage/
 .idea/
 .vscode/
 .env
+PROJECT_MAP.md
+AGENTS_CHANGELOG.md
