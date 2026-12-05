@@ -31,9 +31,9 @@ npm run coverage  # tests + lcov.info
 npm run lint      # node --check on every JS file
 ```
 
-`npm run lint` and `npm run coverage` both include `auth.js` and `comments.js`;
-the CI workflow runs these exact scripts, so the feature modules are covered by
-the same gates as the core.
+`npm run lint` and `npm run coverage` both include `auth.js`, `comments.js`,
+and `player.js`; the CI workflow runs these exact scripts, so the feature
+modules are covered by the same gates as the core.
 
 ---
 
@@ -48,23 +48,26 @@ Browser
         messenger.js-> pushes messenger feature() into window.TREVIEWER_FEATURES
         auth.js     -> pushes auth feature() into window.TREVIEWER_FEATURES
         comments.js -> pushes comments feature() into window.TREVIEWER_FEATURES
+        player.js   -> pushes player feature() into window.TREVIEWER_FEATURES
         app.js      -> reads config, builds core, calls feature(core), boots
 
 app.js owns:  DOM helpers, API client, session, routing, header, catalog,
-              genre collections, movie page shell, player, modal infrastructure,
-              public-profile bridge, account tabs. The comments UI lives in
-              comments.js; app.js keeps its validation adapter and movie-page
-              render wiring.
+              genre collections, movie page shell and player placement,
+              modal infrastructure, public-profile bridge, account tabs.
+              The comments UI lives in comments.js; app.js keeps its validation
+              adapter and movie-page render wiring. The player section lives in
+              player.js; app.js keeps the `createPlayerSection` test adapter and
+              the movie-page placement/watch-focus wiring.
 Feature modules receive a frozen `core` object from app.js and register
 extensions in `ext[name]`; app.js calls them through `ext.profile`,
 `ext.messenger`, `ext.auth` (auth only via the small `openAuthModal` adapter),
-and `ext.comments`. This is the dependency-injection contract.
+`ext.comments`, and `ext.player`. This is the dependency-injection contract.
 ```
 
 **Feature contract:** a module is an IIFE that ends with
 `(globalThis.TREVIEWER_FEATURES ||= []).push(feature);`.
 `feature(core)` returns an object with a `name` (becomes `ext[name]`) plus
-public methods. The `core` object is assembled in `initFeatures()` (`app.js:5299–5321`).
+public methods. The `core` object is assembled in `initFeatures()` (`app.js:5213–5235`).
 When adding a new module, follow this exact pattern and add the `<script>`
 before `app.js` in `index.html` (and require it before `app.js` in `tests/setup.js`).
 
@@ -72,7 +75,7 @@ before `app.js` in `index.html` (and require it before `app.js` in `tests/setup.
 
 ## 3. File-by-file map
 
-### `index.html` (72 lines)
+### `index.html` (73 lines)
 Static shell only. Contains:
 - Content-Security-Policy meta (`connect-src 'self'`, `frame-src https://kinodivbox.github.io`, Google Fonts allowances, `img-src` includes `blob:`).
 - Header/nav, mobile nav, footer, and mount points:
@@ -82,9 +85,10 @@ Static shell only. Contains:
   - `#notify-stack` / `#notify-panel` — messenger notification UI (filled by `messenger.js`).
   - `#startup-screen` — splash.
 - Script tags in dependency order: `config.js`, `crypto.js`, `profile.js`,
-  `messenger.js`, `auth.js`, `comments.js`, `app.js`. **Order matters:**
-  `auth.js` and `comments.js` must load after the other feature modules and
-  before `app.js`, which calls their factories.
+  `messenger.js`, `auth.js`, `comments.js`, `player.js`, `app.js`. **Order
+  matters:** `auth.js`, `comments.js`, and `player.js` must load after the other
+  feature modules and before `app.js`, which calls their factories. All are
+  deferred, so the feature registration order is preserved.
 
 Change here when: adding a global UI mount point, script file, or CSP source.
 
@@ -97,12 +101,14 @@ Never put secrets here. Validated/clamped by `validateConfig` (`app.js:17`).
 
 Change here when: pointing the frontend at another API, page size, trusted player domain, or filter lists.
 
-### `app.js` (5,390 lines) — core application
+### `app.js` (5,303 lines) — core application
 The largest file. Use the line index below. Wrapped in an IIFE with `"use strict"`.
 The auth-modal form itself has moved to `auth.js`; `app.js` keeps only the
 `openAuthModal(mode)` adapter and the core wiring. The movie comments UI has moved
 to `comments.js`; `app.js` keeps the initial fetch in `renderMovie`, the
-`validateComment` test adapter, and the frozen-core wiring.
+`validateComment` test adapter, and the frozen-core wiring. The player section
+has moved to `player.js`; `app.js` keeps the `createPlayerSection` test adapter,
+the `renderMovie` placement, and the watch-route focus behavior.
 
 | Area | Lines | What it does |
 | --- | --- | --- |
@@ -125,18 +131,18 @@ to `comments.js`; `app.js` keeps the initial fetch in `renderMovie`, the
 | Results/pagination | 2771–2957 | `posterUrls` (2771), `isCompleteCatalogMovie` (2782), `catalogEmptyState` (2790), `renderSearchResults` (2799), `renderPagination` (2884) |
 | Cards/posters | 2958–3158 | `posterElement` (2958), `createMovieCard` (3021), `readableType` (3119), `formatNumber` (3139), `pluralFilms` (3155) |
 | Health check | 3159–3172 | `checkHealth` |
-| Movie page | 3174–3745 | `renderMovie` (3174: fetches movie + comments page 1/limit 50), `createDetailHero` (3316), `createPeople` (3534), `createMarkSection` (3657) |
+| Movie page | 3174–3745 | `renderMovie` (3174: fetches movie + comments page 1/limit 50, places `ext.player`, handles watch focus), `createDetailHero` (3316), `createPeople` (3534), `createMarkSection` (3657) |
 | Social state | 3747–3982 | `refreshSocialState` (3747), `toggleFavorite` (3865), `isValidMark` (3918), `setMark` (3925) |
 | Comment test adapter | 3984–3986 | `validateComment(text)` delegates to `ext.comments.validate(text)` |
-| Player | 3988–4078 | `fetchPlayerUrl` (3988), `createPlayerFrame` (4009), `createPlayerSection` (4024), `loadPlayer` (4057) (origin whitelist) |
-| Modal infrastructure | 4079–4262 | `createModalHeader` (4079), `openModal` (4116), `closeModal` (4174), `openConfirmModal` (4190) |
-| Auth adapter | 4264–4266 | `openAuthModal(mode)` delegates to `ext.auth.open(mode)` only |
-| Public profile bridge | 4268–4302 | `openPublicProfile` (4268), `addFriend` (4273) |
-| Account | 4304–4970 | `renderAccount` (4304), `renderAccountTab` (4479), profile edit tab, delete account |
-| Account tabs | 4972–5162 | `renderFavoritesTab` (4972), `renderMarksTab` (4999), `renderFriendsTab` (5078) |
-| Shared movie lookup | 5164–5185 | `fetchMovies` (5164), `fetchMovieEntries` (5168) (pairs each result with the requested ID) |
-| Boot | 5187–5338 | `loadInitialPage` (5187), `boot` (5212), `initFeatures` (5299–5321: frozen core, including auth's `setSession`/`refreshSocialState` and `openAuthModal` on 5304), guarded startup (5323–5338) |
-| Test exports | 5340–5388 | `module.exports`; the IIFE closes at 5390 |
+| Player test adapter | 3988–3991 | `createPlayerSection(movie)` delegates to `ext.player.render(movie)`; implementation lives in `player.js` |
+| Modal infrastructure | 3993–4176 | `createModalHeader` (3993), `openModal` (4030), `closeModal` (4088), `openConfirmModal` (4104) |
+| Auth adapter | 4178–4180 | `openAuthModal(mode)` delegates to `ext.auth.open(mode)` only |
+| Public profile bridge | 4182–4216 | `openPublicProfile` (4182), `addFriend` (4187) |
+| Account | 4218–4884 | `renderAccount` (4218), `renderAccountTab` (4393), profile edit tab, delete account |
+| Account tabs | 4886–5076 | `renderFavoritesTab` (4886), `renderMarksTab` (4913), `renderFriendsTab` (4992) |
+| Shared movie lookup | 5078–5099 | `fetchMovies` (5078), `fetchMovieEntries` (5082) (pairs each result with the requested ID) |
+| Boot | 5101–5252 | `loadInitialPage` (5101), `boot` (5126), `initFeatures` (5213–5235: frozen core, including auth's `setSession`/`refreshSocialState` and `openAuthModal` on 5218), guarded startup (5237–5252) |
+| Test exports | 5254–5302 | `module.exports`; the IIFE closes at 5303 |
 
 **Important behaviors in `app.js`:**
 - `api()` (`app.js:543`) always sends `X-Requested-With: treviewer`, `credentials: "same-origin"`, `redirect: "error"`, applies a timeout, and unwraps `payload.data`. `auth:false` skips global 401 logout behavior.
@@ -146,9 +152,9 @@ to `comments.js`; `app.js` keeps the initial fetch in `renderMovie`, the
 - `setMain()` replaces `#main-content` synchronously to avoid view-transition races.
 - The Friends tab and mobile profile use `renderFriendsTab` with the API's avatar URL, the recipient's messaging permissions, and the same remove action. `boot()` updates the Back to top control when the page height changes, excluding the footer's own height.
 - All user text is rendered with `textContent` / `node({text})`; **never introduce `innerHTML`** (XSS policy).
-- Player URLs are validated against `CONFIG.trustedPlayerOrigins` and embedded in a sandboxed `iframe` (`createPlayerFrame`).
-- `openAuthModal` is only a 3-line adapter (`app.js:4264–4266`). Current call sites remain in `requireAuth` (`788`), the header auth button in `renderHeader` (`813`), the comments guest prompt in `comments.js` (`62`, through the injected core adapter), and the mobile profile guard (`5242`). The adapter delegates to `ext.auth.open(mode)`; no form construction, validation, switching, or submit logic remains in `app.js`.
-- `renderMovie` owns the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` with `auth:false`; a failure resolves to `[]`, so the movie still renders with the empty-comments state. It passes the movie id and list to `ext.comments.render(movieID, comments)` (`app.js:3262–3269`). `validateComment` (`app.js:3984–3986`) is only a test/API adapter to `ext.comments.validate`. Comments code must stay in `comments.js` and render user text with `textContent`/`node({ text })`.
+- Player URLs are validated by `player.js` against `CONFIG.trustedPlayerOrigins` and embedded in a sandboxed `iframe` (`createPlayerFrame`). `renderMovie` places `ext.player.render(movie)` directly under the detail hero (`app.js:3248–3250`) and keeps the watch-route heading focus/scroll (`app.js:3272–3277`).
+- `openAuthModal` is only a 3-line adapter (`app.js:4178–4180`). Current call sites remain in `requireAuth` (`788`), the header auth button in `renderHeader` (`813`), the comments guest prompt in `comments.js` (`62`, through the injected core adapter), and the mobile profile guard (`5156`). The adapter delegates to `ext.auth.open(mode)`; no form construction, validation, switching, or submit logic remains in `app.js`.
+- `renderMovie` owns the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` with `auth:false`; a failure resolves to `[]`, so the movie still renders with the empty-comments state. It passes the movie id and list to `ext.comments.render(movieID, comments)` (`app.js:3262–3269`). `validateComment` (`app.js:3984–3986`) is only a test/API adapter to `ext.comments.validate`. Comments code must stay in `comments.js` and render user text with `textContent`/`node({ text })`. `createPlayerSection` (`app.js:3988–3991`) is likewise only a compatibility adapter to `ext.player.render`.
 
 ### `auth.js` (352 lines) — login / registration modal
 Feature module (`name: "auth"`), registered via `TREVIEWER_FEATURES` and loaded
@@ -165,8 +171,8 @@ modal into the existing `#modal-root` and returns nothing.
 `cleanText`, `utf8Length: coreUtf8Length`, `showToast`, `readApiError`, `setSession`, `emit`,
 `state`, `refreshSocialState`, `currentRoute`, `navigate`.
 They are supplied by the frozen `core` object assembled in `initFeatures`
-(`app.js:5299–5321`); `setSession` and `refreshSocialState` are the auth-specific
-additions on the core export line `app.js:5304`. Auth does not reach into `app.js`
+(`app.js:5213–5235`); `setSession` and `refreshSocialState` are the auth-specific
+additions on the core export line `app.js:5218`. Auth does not reach into `app.js`
 closures or create mutable globals, and no broader application internals are exposed.
 
 | Area | Lines | Key functions / behavior |
@@ -177,7 +183,7 @@ closures or create mutable globals, and no broader application internals are exp
 | Mode switch / close | 304–343 | `.auth-switch button` calls `open("register" \| "login")`; rendering ends with the shared `openModal(content)` |
 | Feature export | 345–351 | returns `{ name: "auth", open }`, pushes into `TREVIEWER_FEATURES` |
 
-**Integration point:** `app.js:4264` `openAuthModal(mode)` calls `ext.auth.open(mode)`.
+**Integration point:** `app.js:4178` `openAuthModal(mode)` calls `ext.auth.open(mode)`.
 The test harness must load `auth.js` before `app.js` so the feature is registered
 before `initFeatures()` runs; otherwise `.auth-switch button` will not exist.
 
@@ -199,7 +205,7 @@ also registers `name: "comments"`.
 `node`, `button`, `clear`, `$`, `api`, `state`, `isSignedIn`, `cleanText`,
 `isPositiveID`, `showToast`, `readApiError`, `openConfirmModal`, `openAuthModal`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:5299–5321`). The guest prompt calls the injected `openAuthModal("login")`,
+(`app.js:5213–5235`). The guest prompt calls the injected `openAuthModal("login")`,
 so it reaches the real auth modal through the app adapter rather than importing
 `auth.js` directly. The module reaches no `app.js` closure and creates no mutable
 globals.
@@ -225,6 +231,54 @@ reach the real auth feature.
 
 **Integration point:** `app.js:3262–3269` renders the section from the initial
 fetch; `app.js:3984–3986` delegates `validateComment` to this module.
+
+### `player.js` (129 lines) — movie player section
+Feature module (`name: "player"`), registered via `TREVIEWER_FEATURES` and loaded
+after `comments.js`, before `app.js`. It owns player URL fetching, trusted-origin
+validation, error/loading rendering, and the sandboxed iframe. `app.js` keeps only
+movie-page placement, watch-route focus, and the compatibility adapter.
+
+**Public contract:** `ext.player.render(movie)` accepts the movie object (uses
+`movie.id` and `movie.name`) and returns a fresh
+`<section class="section player-section">` containing the `Смотреть онлайн`
+heading and a `.player-shell.loading` mount. Loading starts immediately, without
+a click, and the function returns before the asynchronous request completes.
+
+**Injected dependencies (exact `core` destructuring):**
+`api`, `validHttpUrl`, `CONFIG`, `isPositiveID`, `cleanText`, `node`,
+`readApiError`.
+They come from the frozen `core` assembled in `initFeatures`
+(`app.js:5213–5235`). The module receives every app dependency explicitly, reaches
+no `app.js` closure, and creates no mutable globals.
+
+| Area | Lines | Key functions / behavior |
+| --- | --- | --- |
+| Constants / local error | 8–11 | `PLAYER_LOAD_ERROR = "Не удалось загрузить плеер."`; `PlayerError` carries ready security/ID messages into `readApiError` |
+| Feature setup / public `render` | 13–56 | exact core destructuring; clamps the cleaned title; builds the section/header/loading shell and calls `loadPlayer(shell, id, title)` |
+| `fetchPlayerUrl(id)` | 58–77 | exactly `GET /api/v1/movies/:id/player` with `auth: false`; `validHttpUrl(data.player_url)` plus exact `CONFIG.trustedPlayerOrigins.includes(url.origin)`; malformed, non-HTTP(S), and untrusted URLs throw the Russian security error `Плеер вернул адрес с недоверенного источника.` |
+| `createPlayerFrame(url, title)` | 79–91 | iframe attributes: `src`, `title: "Плеер: <cleaned title>"`, `allow="autoplay; fullscreen; picture-in-picture"`, `allowfullscreen`, `loading="lazy"`, sandbox `allow-scripts allow-same-origin allow-forms allow-presentation`, `referrerpolicy="no-referrer"`; no `scrolling` attribute |
+| `loadPlayer(shell, id, title)` | 93–120 | rejects non-positive IDs before any request (`Некорректный идентификатор фильма.`); success removes `loading` and swaps in the iframe; failure adds `failed`, removes `loading`, and renders `readApiError(error, …)` with `Не удалось загрузить плеер.` as the unexpected-error fallback |
+| Feature export | 122–128 | returns `{ name: "player", render }` and pushes into `TREVIEWER_FEATURES` |
+
+**Integration / load order:** `renderMovie` calls `ext.player.render(movie)`
+between the detail hero and the people block (`app.js:3248–3250`), so the section
+appears directly under the movie card and starts loading automatically. The watch
+route (`#/movie/<id>/watch`) still focuses and scrolls to `.player-section h2`
+inside `renderMovie` (`app.js:3272–3277`). `app.js:3988–3991` keeps
+`createPlayerSection(movie)` as a thin compatibility adapter for existing tests;
+there is no duplicate player implementation in `app.js`. `index.html` loads
+`player.js` exactly once after `comments.js` and before `app.js` (deferred);
+`tests/setup.js` requires the same order before `app.js`.
+
+**Security / packaging:** the trusted-origin allowlist and the CSP `frame-src
+https://kinodivbox.github.io` relationship are unchanged; the section renders all
+text with `node({ text })`/`textContent` and introduces no `innerHTML`.
+`player.test.js` covers registration/adapter delegation, automatic movie-page
+placement, exact API path and `auth: false` (a 401 does not end the session),
+trusted/malformed/non-HTTP(S)/untrusted origins, every security-relevant iframe
+attribute, loading/failure classes, invalid IDs, the Russian fallback, and static
+packaging. `package.json` lint/coverage, the Docker static `COPY` list, and the
+release static archive all include `player.js` exactly once.
 
 ### `crypto.js` (230 lines) — end-to-end encryption primitives
 No DOM, no network; unit-tested in Node. Exposes `window.TreviewerCrypto`.
@@ -324,21 +378,21 @@ Brand mark + favicon used via CSS `mask` and `link rel="icon"`.
 
 ### `Dockerfile` + `docker/default.conf.template`
 - Image: `nginx-unprivileged:1.30.8-alpine`, runs as UID 101, port 8080, healthcheck on `/`.
-- The single static-asset `COPY` line copies **10 files**: `index.html`, `app.js`,
+- The single static-asset `COPY` line copies **11 files**: `index.html`, `app.js`,
   `auth.js`, `comments.js`, `config.js`, `crypto.js`, `profile.js`, `messenger.js`,
-  `styles.css`, `logo.svg`, plus the nginx template.
+  `player.js`, `styles.css`, `logo.svg`, plus the nginx template.
 - `API_UPSTREAM` env var (default `http://host.docker.internal:9999`) is substituted into the nginx template.
 - nginx config: SPA fallback to `index.html`, security headers, `/api/` and `/health` proxying, and a special unbuffered `location = /api/v1/me/events` for SSE.
 
 `.dockerignore` excludes tests, docs, node_modules, CI files from the image.
 
 ### `tests/` — node:test + jsdom
-- `setup.js`: builds a JSDOM from the real `index.html` (scripts stripped), stubs `fetch` via `mockApi`, loads the real scripts in page order: `config.js`, `crypto.js`, `profile.js`, `messenger.js`, `auth.js`, `comments.js`, then `app.js`. Exports `app`, `window`, `document`, `ORIGIN`, `json`, `mockApi`, `resetApi`, `calls`, `flush`, `waitFor`.
+- `setup.js`: builds a JSDOM from the real `index.html` (scripts stripped), stubs `fetch` via `mockApi`, loads the real scripts in page order: `config.js`, `crypto.js`, `profile.js`, `messenger.js`, `auth.js`, `comments.js`, `player.js`, then `app.js`. Exports `app`, `window`, `document`, `ORIGIN`, `json`, `mockApi`, `resetApi`, `calls`, `flush`, `waitFor`.
 - `comments.test.js` — 19 tests: feature registration and the `render`/`validate` contract; script and harness load order; root/reply rendering with ownership-sensitive actions, reply ordering and the two-visible-replies reveal; guest prompt through the real auth adapter; 1/300-Unicode validation, control-character stripping and counters; successful root/reply/edit/delete requests and DOM changes; API failures preserving errors, text and re-enabled controls; comments-fetch failure still rendering the movie with the empty state; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY` and the release archive.
 - `auth.test.js` — 7 tests: feature registration and public `open`; opening through the real `#auth-button` adapter and switching via `.auth-switch button`; username/password/display-name validation with no requests; successful login contract, session, `login` event, modal close, social and route refresh; successful registration → login transition; API error display and submit re-enable; and static packaging checks for script order, CI scripts, Docker and the release archive.
 - `api.test.js` — API client, CSRF/cookie headers, error mapping, stale session restore.
 - `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape.
-- `player.test.js` — trusted/untrusted player origin, invalid id, API error.
+- `player.test.js` — 11 tests: feature registration and the `render` contract through both `ext.player` and the `app.createPlayerSection` adapter; automatic movie-page placement under the detail hero; exact `GET /api/v1/movies/:id/player` path with `auth:false` and no logout on 401; trusted origin acceptance plus malformed/non-HTTP(S)/untrusted rejection; all iframe security attributes and cleaned title; loading/failure classes and invalid-ID behavior; the Russian load fallback; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY`, and the release archive.
 - `account.test.js` — favorites/marks tabs render titles, empty and error states.
 - `crypto.test.js` — key agreement, AAD/authentication, tampering, password re-wrap, payload normalization, vault.
 - `helpers.test.js` — config validation, text/id/url helpers, routing, filter/comment validation.
@@ -350,12 +404,15 @@ Add tests here; the test harness loads the real files, so exports in `app.js:...
 ### `.github/workflows/`
 - `ci.yml`: on non-`main` pushes and PRs to `main`; `npm ci`, `npm run lint`,
   `npm run coverage`, Qlty upload. The lint script contains
-  `node --check auth.js` and `node --check comments.js`; the coverage script
-  contains `--test-coverage-include=auth.js` and
-  `--test-coverage-include=comments.js`, so both modules are gated exactly like the core.
+  `node --check auth.js`, `node --check comments.js`, and
+  `node --check player.js`; the coverage script contains
+  `--test-coverage-include=auth.js`, `--test-coverage-include=comments.js`, and
+  `--test-coverage-include=player.js`, so all feature modules are gated exactly
+  like the core.
 - `release.yml`: on `main` push or manual; runs CI, builds the Docker image,
-  smoke-tests it, packages the static tarball (including `auth.js` and
-  `comments.js`), and publishes GitHub Release `v1.0.<run_number>`.
+  smoke-tests it, packages the static tarball (including `auth.js`,
+  `comments.js`, and `player.js`), and publishes GitHub Release
+  `v1.0.<run_number>`.
 
 ### `.agents/skills/`
 Agent tooling/instructions only. **Not part of the shipped app**; ignore when editing runtime code.
@@ -371,7 +428,7 @@ Agent tooling/instructions only. **Not part of the shipped app**; ignore when ed
 | `#/collections/<genre>` | collection | `renderCollection` (`app.js:2047`) | public |
 | `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; `COLLECTION_ROUTES` aliases (`app.js:886`) | public |
 | `#/movie/<id>` | `movie` | `renderMovie` (`app.js:3174`) | public |
-| `#/movie/<id>/watch` | `movie` (+`watch`) | `renderMovie`, scrolls/focuses player | public |
+| `#/movie/<id>/watch` | `movie` (+`watch`) | `renderMovie`, scrolls/focuses the `ext.player` section | public |
 | `#/user/<id>` | `user` | `ext.profile.renderUser` (`profile.js:188`) | public |
 | `#/profile` | `profile` | `renderAccount` → profile tab | required |
 | `#/favorites` | `favorites` | `renderAccount` → favorites | required |
@@ -419,7 +476,7 @@ All paths are relative (`CONFIG.apiBaseUrl`), responses unwrapped from `{ data }
 | Auth | `POST /api/v1/auth/login`, `POST /api/v1/auth/register` (owned by `auth.js`), `POST /api/v1/auth/logout` |
 | Me | `GET /api/v1/me` |
 | Catalog | `GET /api/v1/movies/search` (`query,page,limit,year_from,year_to,rating_from,rating_to,genre,country,type,sort`) |
-| Movie | `GET /api/v1/movies/:id`, `GET /api/v1/movies/:id/comments`, `GET /api/v1/movies/:id/player` |
+| Movie | `GET /api/v1/movies/:id`, `GET /api/v1/movies/:id/comments` (initial fetch in `app.js`), `GET /api/v1/movies/:id/player` (owned by `player.js`, `auth:false`) |
 | Comments | `POST /api/v1/movies/:id/comments`, `PATCH/DELETE /api/v1/comments/:id` |
 | Profile/users | `GET /api/v1/users/:id`, `GET /api/v1/users/:id/public-key` |
 | Settings | `PATCH /api/v1/me`, `PUT /api/v1/me/password`, `POST /api/v1/me/delete` |
@@ -440,7 +497,7 @@ README's endpoint table is the canonical high-level list.
 
 - CSP is strict: only same-origin scripts/styles/connections; frames only the trusted player origin.
 - Never use `innerHTML` with user data; use `textContent` / `node({ text })`.
-- Player `iframe` is sandboxed, `referrerpolicy="no-referrer"`, and its URL must match `trustedPlayerOrigins`.
+- Player URLs are validated in `player.js` against the exact `trustedPlayerOrigins` allowlist; the `iframe` is sandboxed with `referrerpolicy="no-referrer"`. Keep the `frame-src` CSP source aligned.
 - Message thumbnails in chat are fetched from our API by movie id, not from sender-supplied URLs (anti-tracker).
 - Private keys are non-extractable `CryptoKey`s in IndexedDB; only password-wrapped keys go to the server.
 - Do not add secrets to `config.js` (public).
@@ -459,10 +516,10 @@ README's endpoint table is the canonical high-level list.
 | Missing catalog fields or posters | `isCompleteCatalogMovie` (`2782`), `posterElement` (`2958`), `tests/catalog.test.js` |
 | Genre collections | `renderCollections` (`1820`), `renderCollection` (`2047`), `fetchCollection` (`1918`), `renderCollectionResults` (`1959`), `renderCollectionError` (`1996`), `renderCollectionResults` tests |
 | Movie page layout/content | `renderMovie` (`3174`), `createDetailHero` (`3316`), `createPeople` (`3534`) |
-| Player blank/untrusted | `fetchPlayerUrl` (`3988`), `createPlayerSection` (`4024`), `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
+| Player blank/untrusted | `player.js` `render` (`25`), `fetchPlayerUrl` (`58`), `createPlayerFrame` (`79`), `loadPlayer` (`93`); adapter `createPlayerSection` (`app.js:3988–3991`); `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
 | Comments/replies/edit/delete | `comments.js` `render` (`28`), `buildCommentTree` (`152`), `createCommentThread` (`178`), `openReplyForm` (`211`), `createCommentForm` (`296`), `validate` (`379`), `editComment` (`447`), `deleteComment` (`510`); `tests/comments.test.js` |
-| Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`4264–4266`); `restoreSession` (`752`), `setSession` (`710`), `signOut` (`728`); call sites in `requireAuth` (`778`, callback `788`), header (`793`, callback `813`), comments guest prompt (`comments.js:62`), mobile guard (`5242`); `tests/auth.test.js` |
-| Favorites/marks/friends | `renderFavoritesTab` (`4972`), `renderMarksTab` (`4999`), `renderFriendsTab` (`5078`) |
+| Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`app.js:4178–4180`); `restoreSession` (`752`), `setSession` (`710`), `signOut` (`728`); call sites in `requireAuth` (`778`, callback `788`), header (`793`, callback `813`), comments guest prompt (`comments.js:62`), mobile guard (`app.js:5156`); `tests/auth.test.js` |
+| Favorites/marks/friends | `renderFavoritesTab` (`4886`), `renderMarksTab` (`4913`), `renderFriendsTab` (`4992`) |
 | Profile page/settings/avatar | `profile.js`; `renderUser` (`188`), `createSettingsPanel` (`677`) |
 | Reviews/tags | `profile.js`; `createReviewSection` (`311`), `createTagSection` (`442`), `renderMyReviews` (`718`) |
 | Messaging/keys/notifications/share | `messenger.js`; keys 75–268, realtime 332–684, notifications 685–890, share 1299–1400 |
@@ -481,14 +538,17 @@ README's endpoint table is the canonical high-level list.
 - `app.js` is intentionally one IIFE. Use the section headers and the line index above to navigate. Prefer adding small helpers near their section.
 - Feature modules must not depend on each other; communicate through `core` (`api`, `node`, `state`, events) and `ext` only where app.js already does.
 - `app.js` must not duplicate feature implementations. The auth modal lives only
-  in `auth.js`, and the comments UI lives only in `comments.js`. `openAuthModal`
-  is an adapter; the comments guest prompt receives it through `core`, and all
+  in `auth.js`, the comments UI lives only in `comments.js`, and the player
+  section/security logic lives only in `player.js`. `openAuthModal` is an
+  adapter; the comments guest prompt receives it through `core`, and all
   header/mobile call sites keep calling that adapter. `validateComment` is only a
-  thin adapter to `ext.comments.validate`.
+  thin adapter to `ext.comments.validate`; `createPlayerSection` is only a
+  compatibility adapter to `ext.player.render`. `app.js` still owns movie-page
+  placement and watch-route focus.
 - `npm run lint` is only a syntax check (`node --check`), not a linter — still run it after edits.
 - Tests load the real scripts; after changing `app.js` exports (`module.exports` at the bottom), confirm `tests/` imports still resolve.
 - Hash routing + `setMain` means an async render must re-check `currentRoute()` before mutating the DOM to avoid writing into a stale page (see `renderMovie`).
-- `profile.js`, `messenger.js`, `auth.js`, and `comments.js` are loaded **before** `app.js`; if you reference `core` at module top level it will be undefined. Use the `feature(core)` factory and hooks.
+- `profile.js`, `messenger.js`, `auth.js`, `comments.js`, and `player.js` are loaded **before** `app.js`; if you reference `core` at module top level it will be undefined. Use the `feature(core)` factory and hooks.
 
 ## 10. Agent workflow
 
@@ -502,20 +562,20 @@ README's endpoint table is the canonical high-level list.
 - Check earlier unresolved issues against the current branch before
   marking them resolved. Record which tests actually ran and their outcome.
 
-## 11. Follow-up decomposition roadmap (after phase 2)
+## 11. Follow-up decomposition roadmap (after phase 3)
 
 Phase 1 extracted the self-contained auth modal. Phase 2 extracted the movie
-comments UI into `comments.js` and is complete. The remaining cohesive candidates
-are intentionally **not implemented here**; tackle them one at a time in later
-phases, keeping behavior and tests unchanged:
+comments UI into `comments.js`. Phase 3 extracted the movie player into
+`player.js`; that bounded extraction is complete and `app.js` is now 5,303 lines.
+The remaining cohesive candidates are intentionally **not implemented here**;
+tackle them one at a time in later phases, keeping behavior and tests unchanged:
 
-1. **Player** — `fetchPlayerUrl`, `createPlayerFrame`, `createPlayerSection`,
-   `loadPlayer` (`app.js:3988–4078`): origin whitelist and sandboxed iframe.
-2. **Account tabs** — favorites, marks and friends (`app.js:4972–5162`), then the
-   surrounding `renderAccount` shell (`app.js:4304–4970`).
-3. **Genre collections** — `app.js:1656–2178`: collection routing, fetching,
+1. **Account tabs and shell** — favorites, marks and friends
+   (`app.js:4886–5076`), then the surrounding `renderAccount` shell
+   (`app.js:4218–4884`).
+2. **Genre collections** — `app.js:1656–2178`: collection routing, fetching,
    normalization, cards and error states.
-4. **Catalog search & rendering** — `app.js:1081–3158`: filters, search cache,
+3. **Catalog search & rendering** — `app.js:1081–3158`: filters, search cache,
    preview, results, pagination, cards/posters.
 
 Each extraction should keep the `TREVIEWER_FEATURES` + frozen `core` contract,

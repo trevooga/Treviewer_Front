@@ -3245,7 +3245,7 @@ async function renderMovie(id) {
                 movie
             ),
 
-            createPlayerSection(
+            ext.player.render(
                 movie
             ),
 
@@ -3985,95 +3985,9 @@ function validateComment(text) {
     return ext.comments.validate(text);
 }
 
-async function fetchPlayerUrl(id) {
-    const data =
-        await api(
-            `/api/v1/movies/${id}/player`,
-            {
-                auth: false,
-            }
-        );
-
-    const url =
-        validHttpUrl(data?.player_url);
-
-    if (!url || !CONFIG.trustedPlayerOrigins.includes(url.origin)) {
-        throw new ApiError(
-            "Плеер вернул адрес с недоверенного источника."
-        );
-    }
-
-    return url;
-}
-
-function createPlayerFrame(url, title) {
-    return node("iframe", {
-        attrs: {
-            src: url.href,
-            title: `Плеер: ${title}`,
-            allow: "autoplay; fullscreen; picture-in-picture",
-            allowfullscreen: "",
-            loading: "lazy",
-            sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
-            referrerpolicy: "no-referrer",
-        },
-    });
-}
-
-// Плеер встраивается под карточкой фильма и загружается сразу при открытии страницы.
+// Тонкий адаптер для существующих тестов; реализация живёт в player.js.
 function createPlayerSection(movie) {
-    const id =
-        Number(movie?.id);
-
-    const title =
-        cleanText(movie?.name || "фильм", 100);
-
-    const shell =
-        node("div", {
-            className: "player-shell loading",
-            id: "player-shell",
-        });
-
-    const section =
-        node(
-            "section",
-            {
-                className: "section player-section",
-                attrs: { "aria-label": "Просмотр" },
-            },
-            [
-                node("div", { className: "section-header" }, [
-                    node("h2", { text: "Смотреть онлайн" }),
-                ]),
-                shell,
-            ]
-        );
-
-    loadPlayer(shell, id, title);
-
-    return section;
-}
-
-async function loadPlayer(shell, id, title) {
-    try {
-        if (!isPositiveID(id)) {
-            throw new ApiError("Некорректный идентификатор фильма.");
-        }
-
-        const url = await fetchPlayerUrl(id);
-
-        shell.classList.remove("loading");
-        shell.replaceChildren(createPlayerFrame(url, title));
-    } catch (error) {
-        shell.classList.remove("loading");
-        shell.classList.add("failed");
-        shell.replaceChildren(
-            node("p", {
-                className: "error-state",
-                text: readApiError(error, "Не удалось загрузить плеер."),
-            })
-        );
-    }
+    return ext.player.render(movie);
 }
 
 function createModalHeader(
@@ -5301,7 +5215,7 @@ function initFeatures() {
         CONFIG, state, api, ApiError, node, button, clear, $, setMain,
         showToast, readApiError, openModal, closeModal, createModalHeader,
         openConfirmModal, requireAuth, isSignedIn, cleanText, utf8Length, isPositiveID,
-        setSession, refreshSocialState, openAuthModal,
+        validHttpUrl, setSession, refreshSocialState, openAuthModal,
         fetchMovies, fetchMovieEntries, posterElement, createMovieCard, createSkeletons,
         readableType, formatNumber, mediaUrl, on, emit, navigate,
         createLogo, currentRoute, addFriend, renderFriendsTab, ext,
@@ -5356,7 +5270,6 @@ if (typeof module === "object" && module.exports) {
         readApiError,
         fetchMovies,
         createPlayerSection,
-        loadPlayer,
         renderFavoritesTab,
         renderMarksTab,
         renderSearchResults,
