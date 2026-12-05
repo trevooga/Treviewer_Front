@@ -44,10 +44,55 @@ function closeModals() {
     }
 }
 
+function submitForm(form) {
+    form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+}
+
+function textButton(root, text) {
+    return [...root.querySelectorAll("button")].find((item) => item.textContent === text);
+}
+
+function stubSettingsPanel() {
+    const profile = app.ext.profile;
+    const original = profile.createSettingsPanel;
+    const panels = [];
+
+    profile.createSettingsPanel = () => {
+        const panel = document.createElement("section");
+        panel.className = "panel settings-panel-stub";
+        panel.textContent = "settings panel stub";
+        panels.push(panel);
+        return panel;
+    };
+
+    return {
+        panels,
+        restore() {
+            profile.createSettingsPanel = original;
+        },
+    };
+}
+
+async function renderProfileShell(me = app.state.user) {
+    app.state.accountTab = "profile";
+    mockApi("GET /api/v1/me", () => json(200, { data: me }));
+    await app.ext.accountShell.render();
+    return document.getElementById("account-content");
+}
+
+function accountCalls(key) {
+    return calls.filter((call) => call.key === key);
+}
+
 test.beforeEach(async () => {
     resetApi();
     mockMovies();
+    closeModals();
+    window.history.replaceState(null, "", "#/");
+    app.state.accountTab = "profile";
     app.state.user = { id: 1, display_name: "Тест", avatar_url: "" };
+    window.localStorage.removeItem("treviewer.user");
+    document.getElementById("toast-region").replaceChildren();
     await flush(10);
 });
 
@@ -999,5 +1044,881 @@ test("account-tabs.js is listed exactly once in lint, coverage, Docker and relea
         archiveAssets.filter((name) => name === "account-tabs.js").length,
         1,
         "release static archive list must contain account-tabs.js exactly once"
+    );
+});
+
+test("account shell feature registers and delegates account routes through app routing", async () => {
+    const shell = app.ext.accountShell;
+
+    assert.ok(shell, "accountShell feature is not registered in ext");
+    assert.equal(shell.name, "accountShell");
+    assert.equal(typeof shell.render, "function");
+    assert.equal(typeof shell.renderTab, "function");
+
+    const originalRender = shell.render;
+    const routed = [];
+
+    try {
+        shell.render = async () => {
+            routed.push(app.state.accountTab);
+        };
+
+        window.history.replaceState(null, "", "#/favorites");
+        window.dispatchEvent(new window.Event("hashchange"));
+        await waitFor(() => routed.length === 1);
+        assert.deepEqual(routed, ["favorites"]);
+
+        window.history.replaceState(null, "", "#/profile");
+        window.dispatchEvent(new window.Event("hashchange"));
+        await waitFor(() => routed.length === 2);
+        assert.deepEqual(routed, ["favorites", "profile"]);
+
+        window.history.replaceState(null, "", "#/friends");
+        window.dispatchEvent(new window.Event("hashchange"));
+        await waitFor(() => routed.length === 3);
+        assert.deepEqual(routed, ["favorites", "profile", "friends"]);
+    } finally {
+        shell.render = originalRender;
+        window.history.replaceState(null, "", "#/");
+    }
+});
+
+test("signed-out account route renders the sign-in prompt without the account API", async () => {
+    app.state.user = null;
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+
+    try {
+        window.history.replaceState(null, "", "#/profile");
+        window.dispatchEvent(new window.Event("hashchange"));
+        const prompt = await waitFor(() =>
+            document.querySelector("#main-content .account .empty")
+        );
+
+        assert.equal(prompt.textContent, "Войдите, чтобы управлять своим кино.");
+        assert.equal(accountCalls("GET /api/v1/me").length, 0);
+        assert.ok(!calls.some(({ key }) => key.startsWith("GET /api/v1/me/")));
+        assert.match(toast.textContent, /Для этого действия нужно войти в аккаунт\./);
+    } finally {
+        closeModals();
+        window.history.replaceState(null, "", "#/");
+    }
+});
+
+test("authenticated account route renders the shell and applies a safe profile refresh", async () => {
+    const pending = deferred();
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    window.localStorage.removeItem("treviewer.user");
+    app.state.user = { id: 1, display_name: "Старое имя", avatar_url: "" };
+    mockApi("GET /api/v1/me", () => pending.promise);
+
+    try {
+        window.history.replaceState(null, "", "#/profile");
+        window.dispatchEvent(new window.Event("hashchange"));
+
+        const head = await waitFor(() => document.querySelector("#main-content .account .account-head"));
+        assert.match(head.textContent, /Личный кабинет/);
+        assert.equal(head.querySelector("h1").textContent, "Старое имя");
+        assert.ok(textButton(head, "Выйти"), "sign-out control was not rendered");
+
+        const tabs = document.querySelector("#main-content .account-tabs");
+        assert.deepEqual(
+            [...tabs.querySelectorAll("button")].map((item) => item.textContent),
+            ["Профиль", "Избранное", "Оценки", "Друзья"]
+        );
+        assert.equal(tabs.querySelector("button.active").textContent, "Профиль");
+
+        const content = document.querySelector("#account-content");
+        assert.ok(content.querySelector(".skeleton.h-280"), "loading skeleton was not rendered");
+
+        const request = accountCalls("GET /api/v1/me")[0];
+        assert.ok(request, "account API request was not sent");
+        assert.equal(request.url.pathname, "/api/v1/me");
+        assert.equal(request.url.search, "");
+        assert.equal((request.init.method || "GET").toUpperCase(), "GET");
+
+        pending.resolve(json(200, {
+            data: { id: 1, display_name: "  <b>Новое</b>  ", avatar_url: "" },
+        }));
+
+        await waitFor(() => document.querySelector("#account-content .account-grid"));
+        assert.equal(app.state.user.display_name, "<b>Новое</b>");
+        const heading = document.querySelector(".account-head h1");
+        assert.equal(heading.textContent, "<b>Новое</b>");
+        assert.equal(heading.querySelector("b"), null, "display name was interpreted as markup");
+        assert.equal(document.getElementById("auth-button").textContent, "<b>Новое</b>");
+        assert.deepEqual(
+            JSON.parse(window.localStorage.getItem("treviewer.user")),
+            { id: 1, display_name: "<b>Новое</b>" }
+        );
+        assert.equal(settings.panels.length, 1, "profile settings panel was not embedded");
+        assert.ok(document.querySelector("#account-content .settings-panel-stub"));
+        assert.equal(accountCalls("GET /api/v1/me").length, 1);
+    } finally {
+        settings.restore();
+        window.history.replaceState(null, "", "#/");
+    }
+});
+
+test("account shell ignores a refresh response after the account changes", async () => {
+    const pending = deferred();
+    window.localStorage.removeItem("treviewer.user");
+    app.state.accountTab = "favorites";
+    app.state.user = { id: 1, display_name: "Первый", avatar_url: "" };
+    mockApi("GET /api/v1/me", () => pending.promise);
+
+    const rendering = app.ext.accountShell.render();
+    await waitFor(() => accountCalls("GET /api/v1/me").length === 1);
+
+    app.state.user = { id: 2, display_name: "Второй", avatar_url: "" };
+    pending.resolve(json(200, {
+        data: { id: 1, display_name: "Устаревшее", avatar_url: "" },
+    }));
+    await rendering;
+
+    assert.equal(app.state.user.display_name, "Второй");
+    assert.equal(document.querySelector(".account-head h1").textContent, "Первый");
+    assert.equal(window.localStorage.getItem("treviewer.user"), null);
+    assert.notEqual(document.getElementById("auth-button").textContent, "Устаревшее");
+    assert.equal(accountCalls("GET /api/v1/me/favorites").length, 0);
+});
+
+test("account shell ignores a refresh response after the page is detached", async () => {
+    const pending = deferred();
+    window.localStorage.removeItem("treviewer.user");
+    app.state.accountTab = "favorites";
+    app.state.user = { id: 1, display_name: "Первый", avatar_url: "" };
+    mockApi("GET /api/v1/me", () => pending.promise);
+    const headerBefore = document.getElementById("auth-button").textContent;
+
+    const rendering = app.ext.accountShell.render();
+    await waitFor(() => accountCalls("GET /api/v1/me").length === 1);
+    const page = document.querySelector("#main-content .account");
+    assert.ok(page, "account page was not rendered");
+    page.remove();
+
+    pending.resolve(json(200, {
+        data: { id: 1, display_name: "Устаревшее", avatar_url: "" },
+    }));
+    await rendering;
+
+    assert.equal(app.state.user.display_name, "Первый");
+    assert.equal(window.localStorage.getItem("treviewer.user"), null);
+    assert.equal(document.getElementById("auth-button").textContent, headerBefore);
+    assert.equal(accountCalls("GET /api/v1/me/favorites").length, 0);
+    assert.equal(document.querySelector(".account-head h1"), null);
+});
+
+test("account shell tabs select and dispatch profile, favorites, marks and friends", async () => {
+    const settings = stubSettingsPanel();
+    const profile = app.ext.profile;
+    const accountTabs = app.ext.accountTabs;
+    const originals = {
+        renderMyReviews: profile.renderMyReviews,
+        renderFavorites: accountTabs.renderFavorites,
+        renderMarks: accountTabs.renderMarks,
+        renderFriends: accountTabs.renderFriends,
+    };
+    const routed = [];
+    mockApi("GET /api/v1/me", () => json(200, {
+        data: { id: 1, display_name: "Тест", avatar_url: "" },
+    }));
+
+    try {
+        profile.renderMyReviews = async (target) => {
+            routed.push({ kind: "reviews", target });
+        };
+        accountTabs.renderFavorites = async (target) => {
+            routed.push({ kind: "favorites", target });
+        };
+        accountTabs.renderMarks = async (target) => {
+            routed.push({ kind: "marks", target });
+        };
+        accountTabs.renderFriends = async (target) => {
+            routed.push({ kind: "friends", target });
+        };
+
+        window.history.replaceState(null, "", "#/profile");
+        window.dispatchEvent(new window.Event("hashchange"));
+        await waitFor(() => document.querySelector("#account-content .account-grid"));
+
+        const currentTabs = () => document.querySelector("#main-content .account-tabs");
+        const activeLabel = () => currentTabs().querySelector("button.active")?.textContent;
+        const select = (label) => {
+            const control = textButton(currentTabs(), label);
+            assert.ok(control, `tab ${label} was not rendered`);
+            control.click();
+        };
+
+        select("Избранное");
+        await waitFor(() => routed.length === 1);
+        assert.equal(app.state.accountTab, "favorites");
+        assert.equal(routed[0].kind, "favorites");
+        assert.equal(routed[0].target.id, "account-content");
+        assert.equal(activeLabel(), "Избранное");
+
+        select("Друзья");
+        await waitFor(() => routed.length === 2);
+        assert.equal(app.state.accountTab, "friends");
+        assert.equal(routed[1].kind, "friends");
+        assert.equal(activeLabel(), "Друзья");
+
+        select("Оценки");
+        await waitFor(() => routed.length === 3);
+        assert.equal(app.state.accountTab, "marks");
+        assert.equal(routed[2].kind, "reviews");
+        assert.equal(activeLabel(), "Оценки");
+
+        select("Профиль");
+        await waitFor(() => settings.panels.length === 2);
+        assert.equal(app.state.accountTab, "profile");
+        assert.equal(activeLabel(), "Профиль");
+        assert.ok(document.querySelector("#account-content .settings-panel-stub"));
+
+        delete app.ext.profile;
+        select("Оценки");
+        await waitFor(() => routed.length === 4);
+        assert.equal(routed[3].kind, "marks");
+        assert.equal(activeLabel(), "Оценки");
+    } finally {
+        app.ext.profile = profile;
+        profile.renderMyReviews = originals.renderMyReviews;
+        accountTabs.renderFavorites = originals.renderFavorites;
+        accountTabs.renderMarks = originals.renderMarks;
+        accountTabs.renderFriends = originals.renderFriends;
+        settings.restore();
+        window.history.replaceState(null, "", "#/");
+    }
+});
+
+test("display name validation rejects blank names without sending PATCH", async () => {
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+
+    try {
+        const content = await renderProfileShell();
+        const input = content.querySelector("#account-display-name");
+        const form = input.closest("form");
+        const save = textButton(form, "Сохранить");
+        assert.ok(input && form && save, "profile form was not rendered");
+
+        input.value = "   ";
+        submitForm(form);
+        await waitFor(() => /Имя должно содержать/.test(toast.textContent));
+
+        assert.equal(accountCalls("PATCH /api/v1/me").length, 0);
+        assert.equal(save.disabled, false);
+    } finally {
+        settings.restore();
+    }
+});
+
+test("display name update sends the exact PATCH payload and refreshes state, cache and header", async () => {
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    window.localStorage.removeItem("treviewer.user");
+    const payloads = [];
+    mockApi("PATCH /api/v1/me", ({ init }) => {
+        payloads.push(JSON.parse(init.body));
+        return json(200, { data: { id: 1, display_name: "Новое имя", avatar_url: "" } });
+    });
+
+    try {
+        const content = await renderProfileShell();
+        const input = content.querySelector("#account-display-name");
+        const form = input.closest("form");
+        const save = textButton(form, "Сохранить");
+
+        input.value = "  Новое имя  ";
+        submitForm(form);
+        await waitFor(() => accountCalls("PATCH /api/v1/me").length === 1);
+        await waitFor(() => !save.disabled);
+
+        const request = accountCalls("PATCH /api/v1/me")[0];
+        assert.equal(request.url.pathname, "/api/v1/me");
+        assert.equal(request.init.method, "PATCH");
+        assert.deepEqual(payloads, [{ display_name: "Новое имя" }]);
+        assert.equal(app.state.user.display_name, "Новое имя");
+        assert.deepEqual(
+            JSON.parse(window.localStorage.getItem("treviewer.user")),
+            { id: 1, display_name: "Новое имя" }
+        );
+        assert.equal(document.getElementById("auth-button").textContent, "Новое имя");
+        assert.match(toast.textContent, /Имя обновлено\./);
+        assert.equal(save.disabled, false, "submit control was not restored after success");
+    } finally {
+        settings.restore();
+    }
+});
+
+test("display name update surfaces API errors and restores the submit control", async () => {
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    window.localStorage.removeItem("treviewer.user");
+    mockApi("PATCH /api/v1/me", () => json(503, {
+        error: { message: "Имя занято" },
+    }));
+
+    try {
+        const content = await renderProfileShell();
+        const input = content.querySelector("#account-display-name");
+        const form = input.closest("form");
+        const save = textButton(form, "Сохранить");
+
+        input.value = "Новое имя";
+        submitForm(form);
+        await waitFor(() => /Имя занято/.test(toast.textContent));
+        await waitFor(() => !save.disabled);
+
+        const request = accountCalls("PATCH /api/v1/me")[0];
+        assert.ok(request, "display name update request was not sent");
+        assert.equal(request.url.pathname, "/api/v1/me");
+        assert.equal(request.init.method, "PATCH");
+        assert.equal(app.state.user.display_name, "Тест");
+        assert.deepEqual(
+            JSON.parse(window.localStorage.getItem("treviewer.user")),
+            { id: 1, display_name: "Тест" }
+        );
+        assert.equal(save.disabled, false);
+    } finally {
+        settings.restore();
+    }
+});
+
+test("password change validates length and UTF-8 byte limits before PUT", async () => {
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+
+    try {
+        const content = await renderProfileShell();
+        const oldPassword = content.querySelector("#account-old-password");
+        const newPassword = content.querySelector("#account-new-password");
+        const form = oldPassword.closest("form");
+        const change = textButton(form, "Сменить пароль");
+
+        oldPassword.value = "old";
+        newPassword.value = "ж".repeat(7);
+        assert.equal(new TextEncoder().encode(newPassword.value).length, 14);
+        submitForm(form);
+        await waitFor(() => /Пароль: минимум 8 символов/.test(toast.textContent));
+        assert.equal(accountCalls("PUT /api/v1/me/password").length, 0);
+
+        toast.replaceChildren();
+        newPassword.value = "ж".repeat(37);
+        submitForm(form);
+        await waitFor(() => /Пароль: минимум 8 символов/.test(toast.textContent));
+        assert.equal(accountCalls("PUT /api/v1/me/password").length, 0);
+        assert.equal(change.disabled, false);
+    } finally {
+        settings.restore();
+    }
+});
+
+test("password change sends the exact payload, emits password-changed and clears fields", async () => {
+    const pending = deferred();
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    mockApi("PUT /api/v1/me/password", () => pending.promise);
+    const events = [];
+    const off = app.on("password-changed", (payload) => events.push(payload));
+
+    try {
+        const content = await renderProfileShell();
+        const oldPassword = content.querySelector("#account-old-password");
+        const newPassword = content.querySelector("#account-new-password");
+        const form = oldPassword.closest("form");
+        const change = textButton(form, "Сменить пароль");
+
+        oldPassword.value = "Старый пароль";
+        newPassword.value = "Новый пароль";
+        submitForm(form);
+        await waitFor(() => accountCalls("PUT /api/v1/me/password").length === 1);
+        assert.equal(change.disabled, true, "control stayed enabled during the request");
+
+        pending.resolve(new Response(null, { status: 204 }));
+        await waitFor(() => !change.disabled);
+
+        const request = accountCalls("PUT /api/v1/me/password")[0];
+        assert.equal(request.url.pathname, "/api/v1/me/password");
+        assert.equal(request.init.method, "PUT");
+        assert.deepEqual(JSON.parse(request.init.body), {
+            old_password: "Старый пароль",
+            new_password: "Новый пароль",
+        });
+        assert.deepEqual(events, [{
+            oldPassword: "Старый пароль",
+            newPassword: "Новый пароль",
+        }]);
+        assert.equal(oldPassword.value, "");
+        assert.equal(newPassword.value, "");
+        assert.match(toast.textContent, /Пароль изменён\./);
+    } finally {
+        off();
+        settings.restore();
+    }
+});
+
+test("password change shows API errors without clearing fields or emitting the event", async () => {
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    mockApi("PUT /api/v1/me/password", () => json(400, {
+        error: { message: "Неверный пароль" },
+    }));
+    const events = [];
+    const off = app.on("password-changed", (payload) => events.push(payload));
+
+    try {
+        const content = await renderProfileShell();
+        const oldPassword = content.querySelector("#account-old-password");
+        const newPassword = content.querySelector("#account-new-password");
+        const form = oldPassword.closest("form");
+        const change = textButton(form, "Сменить пароль");
+
+        oldPassword.value = "Старый пароль";
+        newPassword.value = "Новый пароль";
+        submitForm(form);
+        await waitFor(() => /Неверный пароль/.test(toast.textContent));
+        await waitFor(() => !change.disabled);
+
+        const request = accountCalls("PUT /api/v1/me/password")[0];
+        assert.ok(request, "password change request was not sent");
+        assert.equal(request.url.pathname, "/api/v1/me/password");
+        assert.equal(request.init.method, "PUT");
+        assert.deepEqual(JSON.parse(request.init.body), {
+            old_password: "Старый пароль",
+            new_password: "Новый пароль",
+        });
+
+        assert.equal(oldPassword.value, "Старый пароль");
+        assert.equal(newPassword.value, "Новый пароль");
+        assert.equal(events.length, 0);
+        assert.equal(change.disabled, false);
+    } finally {
+        off();
+        settings.restore();
+    }
+});
+
+test("password change accepts the eight-character minimum and the 72-byte multibyte maximum", async () => {
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    const payloads = [];
+    mockApi("PUT /api/v1/me/password", ({ init }) => {
+        payloads.push(JSON.parse(init.body));
+        return new Response(null, { status: 204 });
+    });
+    const events = [];
+    const off = app.on("password-changed", (payload) => events.push(payload));
+
+    try {
+        const content = await renderProfileShell();
+        const oldPassword = content.querySelector("#account-old-password");
+        const newPassword = content.querySelector("#account-new-password");
+        const form = oldPassword.closest("form");
+        const change = textButton(form, "Сменить пароль");
+        assert.ok(oldPassword && newPassword && form && change, "password form was not rendered");
+
+        oldPassword.value = "synthetic-old-a";
+        newPassword.value = "ж".repeat(8);
+        assert.equal(new TextEncoder().encode(newPassword.value).length, 16);
+        submitForm(form);
+        await waitFor(() => accountCalls("PUT /api/v1/me/password").length === 1);
+        await waitFor(() => !change.disabled);
+
+        oldPassword.value = "synthetic-old-b";
+        newPassword.value = "ж".repeat(36);
+        submitForm(form);
+        await waitFor(() => accountCalls("PUT /api/v1/me/password").length === 2);
+        await waitFor(() => !change.disabled);
+
+        const requests = accountCalls("PUT /api/v1/me/password");
+        assert.deepEqual(
+            requests.map((request) => request.url.pathname),
+            ["/api/v1/me/password", "/api/v1/me/password"]
+        );
+        assert.ok(requests.every((request) => request.init.method === "PUT"));
+        assert.deepEqual(payloads, [
+            { old_password: "synthetic-old-a", new_password: "ж".repeat(8) },
+            { old_password: "synthetic-old-b", new_password: "ж".repeat(36) },
+        ]);
+        assert.deepEqual(events, [
+            { oldPassword: "synthetic-old-a", newPassword: "ж".repeat(8) },
+            { oldPassword: "synthetic-old-b", newPassword: "ж".repeat(36) },
+        ]);
+        assert.equal(new TextEncoder().encode("ж".repeat(36)).length, 72);
+        assert.equal(oldPassword.value, "");
+        assert.equal(newPassword.value, "");
+        assert.equal(change.disabled, false);
+
+        toast.replaceChildren();
+        oldPassword.value = "synthetic-old-c";
+        newPassword.value = "ж".repeat(37);
+        submitForm(form);
+        await waitFor(() => /не более 72 байт/.test(toast.textContent));
+
+        assert.equal(new TextEncoder().encode("ж".repeat(37)).length, 74);
+        assert.equal(accountCalls("PUT /api/v1/me/password").length, 2);
+        assert.equal(oldPassword.value, "synthetic-old-c");
+        assert.equal(newPassword.value, "ж".repeat(37));
+        assert.equal(change.disabled, false);
+    } finally {
+        off();
+        settings.restore();
+    }
+});
+
+test("delete account modal opens with a required password field and closes on cancel without a deletion request", async () => {
+    const settings = stubSettingsPanel();
+
+    try {
+        const content = await renderProfileShell();
+        const danger = content.querySelector(".danger-zone");
+        assert.ok(danger, "danger zone was not rendered");
+        assert.match(danger.textContent, /без возможности восстановления/);
+        const open = textButton(danger, "Удалить аккаунт");
+        assert.ok(open, "delete account control was not rendered");
+        open.click();
+
+        const password = await waitFor(() => document.getElementById("delete-account-password"));
+        const modalRoot = document.getElementById("modal-root");
+        assert.match(modalRoot.textContent, /Удаление аккаунта/);
+        assert.match(modalRoot.textContent, /Это действие необратимо/);
+        assert.match(modalRoot.textContent, /Текущий пароль/);
+        assert.equal(password.type, "password");
+        assert.equal(password.required, true);
+        assert.equal(password.getAttribute("required"), "required");
+        const form = password.closest("form");
+        assert.ok(textButton(form, "Удалить навсегда"));
+        assert.equal(form.querySelectorAll('input[type="password"]').length, 1);
+        assert.equal(
+            accountCalls("POST /api/v1/me/delete").length,
+            0,
+            "opening the modal must not delete the account"
+        );
+
+        closeModals();
+        assert.equal(modalRoot.childElementCount, 0);
+        assert.equal(
+            accountCalls("POST /api/v1/me/delete").length,
+            0,
+            "canceling the modal must not delete the account"
+        );
+        assert.equal(
+            accountCalls("POST /api/v1/auth/logout").length,
+            0,
+            "canceling the modal must not sign out"
+        );
+    } finally {
+        settings.restore();
+    }
+});
+
+test("account deletion sends the exact password, signs out, redirects and shows a toast", async () => {
+    const pending = deferred();
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    window.localStorage.removeItem("treviewer.user");
+    window.history.replaceState(null, "", "#/profile");
+    const payloads = [];
+    mockApi("POST /api/v1/me/delete", ({ init }) => {
+        payloads.push(JSON.parse(init.body));
+        return pending.promise;
+    });
+    mockApi("POST /api/v1/auth/logout", () => new Response(null, { status: 204 }));
+
+    try {
+        const content = await renderProfileShell();
+        const open = textButton(content.querySelector(".danger-zone"), "Удалить аккаунт");
+        open.click();
+
+        const password = await waitFor(() => document.getElementById("delete-account-password"));
+        const form = password.closest("form");
+        const remove = textButton(form, "Удалить навсегда");
+        password.value = "секрет";
+        submitForm(form);
+
+        await waitFor(() => accountCalls("POST /api/v1/me/delete").length === 1);
+        assert.equal(remove.disabled, true, "control stayed enabled during the request");
+        assert.equal(app.state.user.id, 1, "account was signed out before deletion completed");
+        assert.ok(window.localStorage.getItem("treviewer.user"), "user cache was cleared before deletion completed");
+        assert.equal(
+            accountCalls("POST /api/v1/auth/logout").length,
+            0,
+            "account must not be signed out before deletion completes"
+        );
+        assert.equal(window.location.hash, "#/profile", "account must not redirect before deletion completes");
+
+        pending.resolve(new Response(null, { status: 204 }));
+        await waitFor(() => app.state.user === null);
+
+        const request = accountCalls("POST /api/v1/me/delete")[0];
+        assert.equal(request.url.pathname, "/api/v1/me/delete");
+        assert.equal(request.url.search, "");
+        assert.equal(request.init.method, "POST");
+        assert.deepEqual(payloads, [{ password: "секрет" }]);
+        assert.equal(accountCalls("POST /api/v1/me/delete").length, 1);
+        assert.equal(document.getElementById("modal-root").childElementCount, 0);
+        assert.equal(window.location.hash, "#/");
+        assert.match(toast.textContent, /Аккаунт удалён\./);
+        assert.doesNotMatch(
+            toast.textContent,
+            /Вы вышли из аккаунта\./,
+            "signOut(false) must not add the generic sign-out toast"
+        );
+        assert.equal(window.localStorage.getItem("treviewer.user"), null);
+        assert.equal(app.state.user, null, "account was not signed out locally");
+        // signOut(false) clears the session locally and issues the single
+        // standard logout request; the delete handler must not add another.
+        assert.equal(
+            accountCalls("POST /api/v1/auth/logout").length,
+            1,
+            "the delete flow must not send a second logout request"
+        );
+        await waitFor(() => !remove.disabled);
+        assert.equal(remove.disabled, false);
+    } finally {
+        settings.restore();
+        window.history.replaceState(null, "", "#/");
+    }
+});
+
+test("account deletion surfaces API errors, stays retryable and does not sign out or redirect", async () => {
+    const settings = stubSettingsPanel();
+    const toast = document.getElementById("toast-region");
+    toast.replaceChildren();
+    window.history.replaceState(null, "", "#/profile");
+    let fail = true;
+    const payloads = [];
+    mockApi("POST /api/v1/me/delete", ({ init }) => {
+        payloads.push(JSON.parse(init.body));
+        if (fail) {
+            fail = false;
+            return json(403, { error: { message: "Неверный пароль" } });
+        }
+        return new Response(null, { status: 204 });
+    });
+    mockApi("POST /api/v1/auth/logout", () => new Response(null, { status: 204 }));
+
+    try {
+        const content = await renderProfileShell();
+        const open = textButton(content.querySelector(".danger-zone"), "Удалить аккаунт");
+        open.click();
+
+        const password = await waitFor(() => document.getElementById("delete-account-password"));
+        const form = password.closest("form");
+        const remove = textButton(form, "Удалить навсегда");
+        password.value = "неверный";
+        submitForm(form);
+
+        await waitFor(() => /Неверный пароль/.test(toast.textContent));
+        await waitFor(() => !remove.disabled);
+
+        const requests = accountCalls("POST /api/v1/me/delete");
+        assert.equal(requests.length, 1);
+        assert.equal(requests[0].url.pathname, "/api/v1/me/delete");
+        assert.equal(requests[0].url.search, "");
+        assert.equal(requests[0].init.method, "POST");
+        assert.deepEqual(payloads, [{ password: "неверный" }]);
+        assert.equal(app.state.user.id, 1, "failure must not sign out");
+        assert.deepEqual(
+            JSON.parse(window.localStorage.getItem("treviewer.user")),
+            { id: 1, display_name: "Тест" },
+            "failure must not clear the user cache"
+        );
+        assert.ok(document.getElementById("delete-account-password"), "modal closed after failure");
+        assert.ok(form.isConnected, "delete form was detached after failure");
+        assert.equal(password.value, "неверный", "failure should keep the dialog retryable");
+        assert.equal(remove.disabled, false, "submit control was not restored after failure");
+        assert.equal(window.location.hash, "#/profile", "failure must not redirect");
+        assert.equal(
+            accountCalls("POST /api/v1/auth/logout").length,
+            0,
+            "failure must not trigger a logout request"
+        );
+
+        toast.replaceChildren();
+        password.value = "верный";
+        submitForm(form);
+
+        await waitFor(() => app.state.user === null);
+        assert.deepEqual(payloads, [
+            { password: "неверный" },
+            { password: "верный" },
+        ]);
+        assert.equal(document.getElementById("modal-root").childElementCount, 0);
+        assert.equal(window.location.hash, "#/");
+        assert.match(toast.textContent, /Аккаунт удалён\./);
+    } finally {
+        closeModals();
+        settings.restore();
+        window.history.replaceState(null, "", "#/");
+    }
+});
+
+test("account-shell.js is loaded exactly once after account-tabs.js and before app.js in the browser and test harness", () => {
+    const featureFiles = {
+        auth: "auth.js",
+        comments: "comments.js",
+        player: "player.js",
+        profile: "profile.js",
+        messenger: "messenger.js",
+        accountTabs: "account-tabs.js",
+        accountShell: "account-shell.js",
+    };
+    const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+    const browserScriptTags = [...html.matchAll(/<script\b([^>]*)><\/script>/g)]
+        .map((match) => match[1]);
+    const browserScripts = browserScriptTags
+        .map((attrs) => attrs.match(/\bsrc="([^"]+)"/)?.[1])
+        .filter(Boolean);
+    const appIndex = browserScripts.indexOf("app.js");
+    const browserAccountTabsIndex = browserScripts.indexOf("account-tabs.js");
+
+    for (const attrs of browserScriptTags) {
+        const src = attrs.match(/\bsrc="([^"]+)"/)?.[1];
+        if (src) {
+            assert.match(attrs, /\bdefer\b/, `${src} must remain deferred`);
+        }
+    }
+
+    assert.equal(
+        browserScripts.filter((src) => src === "account-tabs.js").length,
+        1,
+        "index.html must reference account-tabs.js exactly once"
+    );
+    assert.ok(
+        browserAccountTabsIndex >= 0,
+        "index.html must load account-tabs.js"
+    );
+    assert.equal(
+        browserScripts.filter((src) => src === "account-shell.js").length,
+        1,
+        "index.html must reference account-shell.js exactly once"
+    );
+    assert.equal(
+        browserScripts.filter((src) => src === "app.js").length,
+        1,
+        "index.html must reference app.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("account-shell.js") > browserAccountTabsIndex,
+        "account-shell.js must load after account-tabs.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("account-shell.js") < appIndex,
+        "account-shell.js must load before app.js"
+    );
+
+    assert.deepEqual(
+        Object.keys(app.ext).sort(),
+        Object.keys(featureFiles).sort(),
+        "the registered feature set changed without updating the load-order check"
+    );
+    for (const [featureName, file] of Object.entries(featureFiles)) {
+        assert.equal(
+            browserScripts.filter((src) => src === file).length,
+            1,
+            `index.html must reference ${file} exactly once (${featureName})`
+        );
+        assert.ok(
+            browserScripts.indexOf(file) < appIndex,
+            `${file} must load before app.js (${featureName})`
+        );
+    }
+
+    const harness = fs.readFileSync(path.join(ROOT, "tests", "setup.js"), "utf8");
+    const harnessRequires = [...harness.matchAll(/require\(path\.join\(ROOT, "([^"]+)"\)\)/g)]
+        .map((match) => match[1]);
+    const harnessAppIndex = harnessRequires.indexOf("app.js");
+    const harnessAccountTabsIndex = harnessRequires.indexOf("account-tabs.js");
+
+    assert.equal(
+        harnessRequires.filter((name) => name === "account-tabs.js").length,
+        1,
+        "tests/setup.js must require account-tabs.js exactly once"
+    );
+    assert.ok(
+        harnessAccountTabsIndex >= 0,
+        "tests/setup.js must require account-tabs.js"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "account-shell.js").length,
+        1,
+        "tests/setup.js must require account-shell.js exactly once"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "app.js").length,
+        1,
+        "tests/setup.js must require app.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("account-shell.js") > harnessAccountTabsIndex,
+        "account-shell.js must be required after account-tabs.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("account-shell.js") < harnessAppIndex,
+        "account-shell.js must be required before app.js"
+    );
+    for (const [featureName, file] of Object.entries(featureFiles)) {
+        assert.equal(
+            harnessRequires.filter((name) => name === file).length,
+            1,
+            `tests/setup.js must require ${file} exactly once (${featureName})`
+        );
+        assert.ok(
+            harnessRequires.indexOf(file) < harnessAppIndex,
+            `${file} must be required before app.js (${featureName})`
+        );
+    }
+});
+
+test("account-shell.js is listed exactly once in lint, coverage, Docker and release packaging", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    const lintChecks = [...pkg.scripts.lint.matchAll(/node --check ([^\s&]+)/g)]
+        .map((match) => match[1]);
+    const coverageIncludes = [...pkg.scripts.coverage.matchAll(/--test-coverage-include=([^\s&]+)/g)]
+        .map((match) => match[1]);
+
+    assert.equal(
+        lintChecks.filter((name) => name === "account-shell.js").length,
+        1,
+        "lint must check account-shell.js exactly once"
+    );
+    assert.equal(
+        coverageIncludes.filter((name) => name === "account-shell.js").length,
+        1,
+        "coverage must include account-shell.js exactly once"
+    );
+
+    const dockerfile = fs.readFileSync(path.join(ROOT, "Dockerfile"), "utf8");
+    const staticCopy = dockerfile.match(/^COPY\s+--chown=101:101\s+(.+?)\s+\/usr\/share\/nginx\/html\/\s*$/m);
+    assert.ok(staticCopy, "Docker static asset COPY directive was not found");
+    const dockerAssets = staticCopy[1].trim().split(/\s+/);
+
+    assert.equal(
+        dockerAssets.filter((name) => name === "account-shell.js").length,
+        1,
+        "Docker static COPY list must contain account-shell.js exactly once"
+    );
+
+    const release = fs.readFileSync(path.join(ROOT, ".github", "workflows", "release.yml"), "utf8");
+    const archive = release.match(/tar\s+-czf\s+"\$\{IMAGE\}-static-\$\{VERSION\}\.tar\.gz"\s+([^\n]+)/);
+    assert.ok(archive, "release static archive directive was not found");
+    const archiveAssets = archive[1].trim().split(/\s+/);
+
+    assert.equal(
+        archiveAssets.filter((name) => name === "account-shell.js").length,
+        1,
+        "release static archive list must contain account-shell.js exactly once"
     );
 });
