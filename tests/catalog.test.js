@@ -1331,7 +1331,7 @@ test("genre tiles navigate with encoded collection hashes and the back link retu
     assert.equal(collectionRequests().length, requestsBeforeBack);
 });
 
-test("genre-collections.js is packaged and loaded exactly once after dependencies and before app.js", () => {
+test("catalog-controls.js and genre-collections.js are packaged and loaded exactly once after dependencies and before app.js", () => {
     const featureScripts = [
         "profile.js",
         "messenger.js",
@@ -1341,6 +1341,7 @@ test("genre-collections.js is packaged and loaded exactly once after dependencie
         "account-tabs.js",
         "account-shell.js",
         "genre-collections.js",
+        "catalog-controls.js",
     ];
 
     const scripts = htmlScriptEntries(readProjectFile("index.html")).filter(
@@ -1348,16 +1349,37 @@ test("genre-collections.js is packaged and loaded exactly once after dependencie
     );
     const scriptSources = scripts.map(({ src }) => src);
     const genreIndex = scriptSources.indexOf("genre-collections.js");
+    const catalogIndex = scriptSources.indexOf("catalog-controls.js");
     const appIndex = scriptSources.indexOf("app.js");
 
     assert.equal(countToken(scriptSources, "genre-collections.js"), 1);
+    assert.equal(countToken(scriptSources, "catalog-controls.js"), 1);
+    assert.equal(countToken(scriptSources, "app.js"), 1);
+    assert.equal(
+        catalogIndex,
+        genreIndex + 1,
+        "catalog-controls.js must immediately follow genre-collections.js in index.html"
+    );
+    assert.equal(
+        appIndex,
+        catalogIndex + 1,
+        "app.js must immediately follow catalog-controls.js in index.html"
+    );
     assert.ok(
         genreIndex > scriptSources.indexOf("account-shell.js"),
         "genre-collections.js must load after account-shell.js in index.html"
     );
     assert.ok(
+        catalogIndex > scriptSources.indexOf("genre-collections.js"),
+        "catalog-controls.js must load after genre-collections.js in index.html"
+    );
+    assert.ok(
         appIndex > genreIndex,
         "genre-collections.js must load before app.js in index.html"
+    );
+    assert.ok(
+        appIndex > catalogIndex,
+        "catalog-controls.js must load before app.js in index.html"
     );
     for (const script of scripts) {
         assert.match(
@@ -1387,16 +1409,37 @@ test("genre-collections.js is packaged and loaded exactly once after dependencie
 
     const loaded = testLoaderEntries(readProjectFile("tests/setup.js"));
     const loadedGenreIndex = loaded.indexOf("genre-collections.js");
+    const loadedCatalogIndex = loaded.indexOf("catalog-controls.js");
     const loadedAppIndex = loaded.indexOf("app.js");
 
     assert.equal(countToken(loaded, "genre-collections.js"), 1);
+    assert.equal(countToken(loaded, "catalog-controls.js"), 1);
+    assert.equal(countToken(loaded, "app.js"), 1);
+    assert.equal(
+        loadedCatalogIndex,
+        loadedGenreIndex + 1,
+        "catalog-controls.js must immediately follow genre-collections.js in the test harness"
+    );
+    assert.equal(
+        loadedAppIndex,
+        loadedCatalogIndex + 1,
+        "app.js must immediately follow catalog-controls.js in the test harness"
+    );
     assert.ok(
         loadedGenreIndex > loaded.indexOf("account-shell.js"),
         "genre-collections.js must load after account-shell.js in the test harness"
     );
     assert.ok(
+        loadedCatalogIndex > loaded.indexOf("genre-collections.js"),
+        "catalog-controls.js must load after genre-collections.js in the test harness"
+    );
+    assert.ok(
         loadedAppIndex > loadedGenreIndex,
         "genre-collections.js must load before app.js in the test harness"
+    );
+    assert.ok(
+        loadedAppIndex > loadedCatalogIndex,
+        "catalog-controls.js must load before app.js in the test harness"
     );
     for (const name of featureScripts) {
         assert.equal(
@@ -1423,6 +1466,8 @@ test("genre-collections.js is packaged and loaded exactly once after dependencie
 
     assert.equal(countToken(lintTargets, "genre-collections.js"), 1);
     assert.equal(countToken(coverageTargets, "genre-collections.js"), 1);
+    assert.equal(countToken(lintTargets, "catalog-controls.js"), 1);
+    assert.equal(countToken(coverageTargets, "catalog-controls.js"), 1);
 
     for (const name of featureScripts) {
         assert.equal(
@@ -1443,6 +1488,7 @@ test("genre-collections.js is packaged and loaded exactly once after dependencie
     );
 
     assert.equal(countToken(dockerSources, "genre-collections.js"), 1);
+    assert.equal(countToken(dockerSources, "catalog-controls.js"), 1);
     assert.ok(dockerSources.includes("app.js"));
     assert.equal(
         releaseArchives.length,
@@ -1451,6 +1497,10 @@ test("genre-collections.js is packaged and loaded exactly once after dependencie
     );
     assert.equal(
         countToken(releaseArchives[0].sources, "genre-collections.js"),
+        1
+    );
+    assert.equal(
+        countToken(releaseArchives[0].sources, "catalog-controls.js"),
         1
     );
     assert.ok(releaseArchives[0].sources.includes("app.js"));
@@ -1467,4 +1517,851 @@ test("genre-collections.js is packaged and loaded exactly once after dependencie
             `${name} must appear exactly once in the release static archive`
         );
     }
+});
+
+/* ---------- Поиск и фильтры каталога ---------- */
+
+function catalogFilterGroup(label) {
+    return [...document.querySelectorAll("#filter-panel .filter-group")].find(
+        (group) => group.querySelector("legend")?.textContent === label
+    );
+}
+
+function catalogFilterSelect(label) {
+    return catalogFilterGroup(label)?.querySelector("select");
+}
+
+function catalogFilterChips(label) {
+    return [...(catalogFilterGroup(label)?.querySelectorAll(".chip") || [])];
+}
+
+function addCatalogFilterChip(label, value) {
+    const select = catalogFilterSelect(label);
+
+    select.value = value;
+    select.dispatchEvent(new window.Event("change"));
+}
+
+function installWindowTimerSpy() {
+    const originalSetTimeout = window.setTimeout;
+    const originalClearTimeout = window.clearTimeout;
+    const pending = new Map();
+    let nextId = 1;
+    let restored = false;
+
+    window.setTimeout = (callback, delay) => {
+        const id = nextId;
+        nextId += 1;
+        pending.set(id, { callback, delay });
+        return id;
+    };
+    window.clearTimeout = (id) => {
+        pending.delete(id);
+    };
+
+    return {
+        pending() {
+            return [...pending.values()];
+        },
+        take() {
+            const entries = [...pending.values()];
+            pending.clear();
+            return entries;
+        },
+        restore() {
+            if (restored) {
+                return;
+            }
+            restored = true;
+            window.setTimeout = originalSetTimeout;
+            window.clearTimeout = originalClearTimeout;
+        },
+    };
+}
+
+async function openCatalogControls() {
+    app.state.filters.limit = app.CONFIG.pageSize;
+    app.ext.catalogControls.resetFilters();
+    resetApi();
+    document.getElementById("toast-region").replaceChildren();
+
+    if (window.location.hash !== "#/") {
+        window.location.hash = "#/";
+    } else {
+        window.dispatchEvent(new window.Event("hashchange"));
+    }
+
+    await waitFor(
+        () =>
+            app.currentRoute().kind === "catalog" &&
+            document.querySelector("#hero-search") &&
+            document.querySelector("#filter-panel")
+    );
+    await waitFor(
+        () =>
+            document.querySelector("#result-count")?.textContent !==
+            "Загрузка…"
+    );
+
+    return document.querySelector("#hero-search");
+}
+
+function openCatalogFilters() {
+    const toggle = document.querySelector(".filter-trigger");
+
+    if (toggle.getAttribute("aria-expanded") === "false") {
+        toggle.click();
+    }
+
+    return document.querySelector("#filter-panel");
+}
+
+test("catalogControls registers exactly once and the real catalog page uses its public contract", async () => {
+    const feature = app.ext.catalogControls;
+
+    assert.ok(feature, "catalogControls feature is not registered in ext");
+    assert.equal(feature.name, "catalogControls");
+    assert.deepEqual(Object.keys(feature).sort(), [
+        "createCatalogSearch",
+        "createFilters",
+        "name",
+        "resetFilters",
+    ]);
+    assert.equal(typeof feature.createCatalogSearch, "function");
+    assert.equal(typeof feature.createFilters, "function");
+    assert.equal(typeof feature.resetFilters, "function");
+
+    const factories = globalThis.TREVIEWER_FEATURES.filter((factory) =>
+        /\bname:\s*["']catalogControls["']/.test(String(factory))
+    );
+
+    assert.equal(
+        factories.length,
+        1,
+        "catalogControls must register exactly once"
+    );
+
+    const input = await openCatalogControls();
+
+    assert.ok(input, "the catalog route did not build the search input");
+    assert.ok(
+        document.querySelector("#filter-panel"),
+        "the catalog route did not build the filter panel"
+    );
+    assert.equal(input.closest("form").className, "search-panel");
+});
+
+test("the catalog search form keeps its Russian labels, max length, sanitization and spaces", async () => {
+    const input = await openCatalogControls();
+    const form = input.closest("form");
+    const submit = form.querySelector("button[type='submit']");
+
+    assert.equal(form.className, "search-panel");
+    assert.equal(form.getAttribute("role"), "search");
+    assert.equal(input.id, "hero-search");
+    assert.equal(input.type, "search");
+    assert.equal(input.placeholder, "Фильм или сериал");
+    assert.equal(input.getAttribute("aria-label"), "Поиск фильма");
+    assert.equal(input.getAttribute("autocomplete"), "off");
+    assert.equal(input.maxLength, 120);
+    assert.equal(input.getAttribute("maxlength"), "120");
+    assert.ok(submit, "the search submit button is missing");
+    assert.equal(submit.getAttribute("aria-label"), "Найти");
+    assert.equal(submit.getAttribute("title"), "Найти");
+
+    const timers = installWindowTimerSpy();
+
+    try {
+        app.state.filters.page = 3;
+        input.value = "  Интер\u0007стеллар  ";
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+        assert.equal(app.state.filters.query, "  Интерстеллар  ");
+        assert.equal(input.value, "  Интерстеллар  ");
+        assert.equal(app.state.filters.page, 1);
+
+        input.value = "x".repeat(150);
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+        assert.equal(app.state.filters.query, "x".repeat(120));
+        assert.equal(input.value, "x".repeat(120));
+
+        const pending = timers.pending();
+
+        assert.equal(
+            pending.length,
+            1,
+            "the latest input must have exactly one debounce timer"
+        );
+        assert.equal(pending[0].delay, app.CONFIG.searchDebounceMs);
+    } finally {
+        timers.restore();
+        app.state.searchTimer = null;
+    }
+});
+
+test("typing debounces the search with the latest query and cancels the previous timer", async () => {
+    const input = await openCatalogControls();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const before = searchRequests().length;
+    const timers = installWindowTimerSpy();
+
+    try {
+        input.value = "первый";
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+        input.value = "второй";
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+        const pending = timers.pending();
+
+        assert.equal(
+            pending.length,
+            1,
+            "the previous debounce timer must be cancelled"
+        );
+        assert.equal(pending[0].delay, app.CONFIG.searchDebounceMs);
+        assert.equal(app.state.filters.query, "второй");
+        assert.equal(app.state.filters.page, 1);
+        assert.equal(
+            searchRequests().length,
+            before,
+            "typing must wait for the debounce"
+        );
+
+        const [scheduled] = timers.take();
+
+        timers.restore();
+        scheduled.callback();
+    } finally {
+        timers.restore();
+        app.state.searchTimer = null;
+    }
+
+    await waitFor(() => searchRequests().length > before);
+    await flush(20);
+
+    const requests = searchRequests().slice(before);
+
+    assert.equal(requests.length, 1, "debounce must issue one search request");
+    assert.equal(requests[0].url.searchParams.get("query"), "второй");
+    assert.equal(requests[0].url.searchParams.get("page"), "1");
+});
+
+test("submitting search cancels the pending debounce, resets the page, requests once and focuses the catalog heading", async () => {
+    const input = await openCatalogControls();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const before = searchRequests().length;
+    const timers = installWindowTimerSpy();
+
+    try {
+        input.value = "  Интерстеллар  ";
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+
+        assert.equal(timers.pending().length, 1);
+
+        app.state.filters.page = 4;
+        input.closest("form").dispatchEvent(
+            new window.Event("submit", {
+                bubbles: true,
+                cancelable: true,
+            })
+        );
+
+        assert.equal(
+            timers
+                .pending()
+                .filter(
+                    ({ delay }) => delay === app.CONFIG.searchDebounceMs
+                ).length,
+            0,
+            "submit must clear the pending debounce"
+        );
+        assert.equal(app.state.filters.page, 1);
+        assert.equal(
+            document.activeElement,
+            document.querySelector("#catalog-title")
+        );
+
+        await waitFor(() => searchRequests().length > before);
+        await flush(20);
+
+        const requests = searchRequests().slice(before);
+
+        assert.equal(
+            requests.length,
+            1,
+            "submit must not leave a duplicate trailing search"
+        );
+        assert.equal(
+            requests[0].url.searchParams.get("query"),
+            "  Интерстеллар  "
+        );
+        assert.equal(requests[0].url.searchParams.get("page"), "1");
+    } finally {
+        timers.restore();
+        app.state.searchTimer = null;
+    }
+});
+
+test("the filter panel keeps all groups, options, labels and numeric boundaries", async () => {
+    await openCatalogControls();
+    openCatalogFilters();
+
+    const panel = document.querySelector("#filter-panel");
+    const maxYear = new Date().getFullYear() + 2;
+
+    assert.ok(panel);
+    assert.ok(panel.classList.contains("filter-panel"));
+    assert.equal(panel.getAttribute("aria-label"), "Фильтры каталога");
+    assert.deepEqual(
+        [...panel.querySelectorAll("fieldset > legend")].map(
+            (legend) => legend.textContent
+        ),
+        [
+            "Год выпуска",
+            "Рейтинг Кинопоиска",
+            "Тип",
+            "Сортировка",
+            "Жанры",
+            "Страны",
+        ]
+    );
+
+    const yearInputs = [
+        ...catalogFilterGroup("Год выпуска").querySelectorAll("input"),
+    ];
+
+    assert.equal(yearInputs.length, 2);
+    yearInputs.forEach((field, index) => {
+        assert.equal(field.type, "number");
+        assert.equal(field.getAttribute("min"), "1888");
+        assert.equal(field.getAttribute("max"), String(maxYear));
+        assert.equal(field.getAttribute("step"), "1");
+        assert.equal(
+            field.getAttribute("aria-label"),
+            index === 0 ? "От" : "До"
+        );
+        assert.equal(field.placeholder, index === 0 ? "От" : "До");
+    });
+
+    const ratingInputs = [
+        ...catalogFilterGroup("Рейтинг Кинопоиска").querySelectorAll("input"),
+    ];
+
+    assert.equal(ratingInputs.length, 2);
+    ratingInputs.forEach((field, index) => {
+        assert.equal(field.type, "number");
+        assert.equal(field.getAttribute("min"), "0");
+        assert.equal(field.getAttribute("max"), "10");
+        assert.equal(field.getAttribute("step"), "0.1");
+        assert.equal(
+            field.getAttribute("aria-label"),
+            index === 0 ? "От" : "До"
+        );
+    });
+
+    const type = catalogFilterSelect("Тип");
+
+    assert.equal(type.getAttribute("aria-label"), "Тип");
+    assert.deepEqual(
+        [...type.options].map((option) => option.value),
+        ["", "movie", "tv-series", "cartoon", "animated-series", "anime"]
+    );
+    assert.deepEqual(
+        [...type.options].map((option) => option.textContent),
+        ["Любой тип", "Фильм", "Сериал", "Мультфильм", "Мультсериал", "Аниме"]
+    );
+    assert.equal(type.value, "");
+
+    const sort = catalogFilterSelect("Сортировка");
+
+    assert.equal(sort.getAttribute("aria-label"), "Сортировка");
+    assert.deepEqual(
+        [...sort.options].map((option) => option.value),
+        [
+            "rating_desc",
+            "rating_asc",
+            "year_desc",
+            "year_asc",
+            "votes_desc",
+        ]
+    );
+    assert.deepEqual(
+        [...sort.options].map((option) => option.textContent),
+        [
+            "Рейтинг: выше",
+            "Рейтинг: ниже",
+            "Сначала новинки",
+            "Сначала старые",
+            "Больше оценок",
+        ]
+    );
+    assert.equal(sort.value, "rating_desc");
+
+    const genre = catalogFilterSelect("Жанры");
+
+    assert.equal(genre.getAttribute("aria-label"), "Выберите жанр");
+    assert.deepEqual(
+        [...genre.options].map((option) => option.value),
+        ["", ...app.CONFIG.filterOptions.genres]
+    );
+    assert.deepEqual(
+        [...genre.options].map((option) => option.textContent),
+        ["Выберите жанр", ...app.CONFIG.filterOptions.genres]
+    );
+
+    const country = catalogFilterSelect("Страны");
+
+    assert.equal(country.getAttribute("aria-label"), "Выберите страну");
+    assert.deepEqual(
+        [...country.options].map((option) => option.value),
+        ["", ...app.CONFIG.filterOptions.countries]
+    );
+    assert.deepEqual(
+        [...country.options].map((option) => option.textContent),
+        ["Выберите страну", ...app.CONFIG.filterOptions.countries]
+    );
+
+    const [yearFrom, yearTo] = yearInputs;
+
+    yearFrom.value = "1800";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearFrom, "");
+
+    yearFrom.value = "2005";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearFrom, "2005");
+
+    yearFrom.value = "2005.6";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearFrom, "2006");
+
+    yearTo.value = String(maxYear + 1);
+    yearTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearTo, "");
+
+    yearTo.value = "2010";
+    yearTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearTo, "2010");
+
+    yearFrom.value = "1887";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearFrom, "");
+
+    yearFrom.value = "1888";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearFrom, "1888");
+
+    yearFrom.value = String(maxYear);
+    yearFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearFrom, String(maxYear));
+
+    yearTo.value = "1888";
+    yearTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearTo, "1888");
+
+    yearTo.value = String(maxYear);
+    yearTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearTo, String(maxYear));
+
+    yearFrom.value = "";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    yearTo.value = "";
+    yearTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.yearFrom, "");
+    assert.equal(app.state.filters.yearTo, "");
+
+    const [ratingFrom, ratingTo] = ratingInputs;
+
+    ratingFrom.value = "10.5";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingFrom, "");
+
+    ratingFrom.value = "-1";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingFrom, "");
+
+    ratingFrom.value = "5.04";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    assert.ok(Math.abs(Number(app.state.filters.ratingFrom) - 5) < 1e-9);
+
+    ratingTo.value = "8";
+    ratingTo.dispatchEvent(new window.Event("change"));
+    assert.ok(Math.abs(Number(app.state.filters.ratingTo) - 8) < 1e-9);
+
+    ratingFrom.value = "0";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingFrom, "0");
+
+    ratingFrom.value = "10";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingFrom, "10");
+
+    ratingFrom.value = "10.1";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingFrom, "");
+
+    ratingTo.value = "0";
+    ratingTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingTo, "0");
+
+    ratingTo.value = "10";
+    ratingTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingTo, "10");
+
+    ratingTo.value = "10.1";
+    ratingTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingTo, "");
+
+    ratingFrom.value = "";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    ratingTo.value = "";
+    ratingTo.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.ratingFrom, "");
+    assert.equal(app.state.filters.ratingTo, "");
+
+    type.value = "tv-series";
+    type.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.type, "tv-series");
+    assert.equal(type.value, "tv-series");
+
+    sort.value = "year_asc";
+    sort.dispatchEvent(new window.Event("change"));
+    assert.equal(app.state.filters.sort, "year_asc");
+    assert.equal(sort.value, "year_asc");
+});
+
+test("filter chips add, reject duplicates, remove and enforce the 20-item cap with an error toast", async () => {
+    await openCatalogControls();
+    openCatalogFilters();
+
+    const genreSelect = catalogFilterSelect("Жанры");
+    const genres = app.CONFIG.filterOptions.genres;
+
+    assert.equal(genreSelect.options.length, genres.length + 1);
+    assert.deepEqual(
+        [...genreSelect.options].slice(1).map((option) => option.value),
+        genres
+    );
+
+    addCatalogFilterChip("Жанры", "драма");
+
+    assert.deepEqual(app.state.filters.genre, ["драма"]);
+    assert.equal(genreSelect.value, "");
+    assert.equal(catalogFilterChips("Жанры").length, 1);
+
+    const dramaChip = catalogFilterChips("Жанры")[0];
+    const dramaRemove = dramaChip.querySelector("button");
+
+    assert.ok(dramaChip.classList.contains("chip"));
+    assert.equal(dramaChip.querySelector("span").textContent, "драма");
+    assert.equal(dramaRemove.type, "button");
+    assert.equal(dramaRemove.textContent, "×");
+    assert.equal(dramaRemove.getAttribute("aria-label"), "Удалить «драма»");
+
+    const removeDrama = document.querySelector(
+        "#filter-panel button[aria-label='Удалить «драма»']"
+    );
+
+    assert.equal(removeDrama, dramaRemove);
+
+    addCatalogFilterChip("Жанры", "драма");
+
+    assert.deepEqual(app.state.filters.genre, ["драма"]);
+    assert.equal(catalogFilterChips("Жанры").length, 1);
+
+    addCatalogFilterChip("Жанры", "комедия");
+
+    assert.deepEqual(app.state.filters.genre, ["драма", "комедия"]);
+    assert.equal(catalogFilterChips("Жанры").length, 2);
+
+    document
+        .querySelector("#filter-panel button[aria-label='Удалить «драма»']")
+        .click();
+
+    assert.deepEqual(app.state.filters.genre, ["комедия"]);
+    assert.equal(catalogFilterChips("Жанры").length, 1);
+    assert.equal(
+        document.querySelector(
+            "#filter-panel button[aria-label='Удалить «драма»']"
+        ),
+        null
+    );
+
+    document
+        .querySelector("#filter-panel button[aria-label='Удалить «комедия»']")
+        .click();
+
+    assert.deepEqual(app.state.filters.genre, []);
+    assert.equal(catalogFilterChips("Жанры").length, 0);
+
+    document.getElementById("toast-region").replaceChildren();
+
+    const firstTwenty = genres.slice(0, 20);
+
+    for (const value of firstTwenty) {
+        addCatalogFilterChip("Жанры", value);
+    }
+
+    assert.deepEqual(app.state.filters.genre, firstTwenty);
+    assert.equal(catalogFilterChips("Жанры").length, 20);
+    assert.equal(
+        catalogFilterChips("Жанры")[19].querySelector("span").textContent,
+        firstTwenty[19]
+    );
+    assert.equal(document.querySelector("#toast-region .toast.error"), null);
+
+    addCatalogFilterChip("Жанры", genres[20]);
+
+    assert.deepEqual(app.state.filters.genre, firstTwenty);
+    assert.equal(catalogFilterChips("Жанры").length, 20);
+
+    const toast = document.querySelector("#toast-region .toast.error");
+
+    assert.ok(toast, "the 20-item chip cap must show an error toast");
+    assert.match(
+        toast.textContent,
+        /Можно указать до 20 значений в этом фильтре\./
+    );
+
+    addCatalogFilterChip("Страны", "Россия");
+
+    assert.deepEqual(app.state.filters.country, ["Россия"]);
+    assert.equal(catalogFilterChips("Страны").length, 1);
+    assert.deepEqual(app.state.filters.genre, firstTwenty);
+    assert.ok(
+        document.querySelector(
+            "#filter-panel button[aria-label='Удалить «Россия»']"
+        )
+    );
+});
+
+test("applying filters validates the range, resets the page and delegates the current values to search", async () => {
+    await openCatalogControls();
+    openCatalogFilters();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const [yearFrom, yearTo] = catalogFilterGroup(
+        "Год выпуска"
+    ).querySelectorAll("input");
+    const [ratingFrom, ratingTo] = catalogFilterGroup(
+        "Рейтинг Кинопоиска"
+    ).querySelectorAll("input");
+    const type = catalogFilterSelect("Тип");
+    const sort = catalogFilterSelect("Сортировка");
+
+    yearFrom.value = "2010";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    yearTo.value = "2000";
+    yearTo.dispatchEvent(new window.Event("change"));
+    ratingFrom.value = "6";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    ratingTo.value = "9";
+    ratingTo.dispatchEvent(new window.Event("change"));
+    type.value = "movie";
+    type.dispatchEvent(new window.Event("change"));
+    sort.value = "year_desc";
+    sort.dispatchEvent(new window.Event("change"));
+    addCatalogFilterChip("Жанры", "драма");
+    addCatalogFilterChip("Страны", "Россия");
+
+    document.getElementById("toast-region").replaceChildren();
+
+    const before = searchRequests().length;
+    const apply = [
+        ...document.querySelectorAll("#filter-panel .filter-actions button"),
+    ].find((control) => control.textContent === "Применить");
+
+    assert.ok(apply, "the filter apply button is missing");
+
+    app.state.filters.page = 4;
+    apply.click();
+
+    await waitFor(() =>
+        document.querySelector("#toast-region .toast.error")
+    );
+    await flush(10);
+
+    assert.match(
+        document.querySelector("#toast-region .toast.error").textContent,
+        /Проверьте диапазон годов\./
+    );
+    assert.equal(
+        searchRequests().length,
+        before,
+        "invalid filters must not start a search request"
+    );
+
+    yearFrom.value = "2000";
+    yearFrom.dispatchEvent(new window.Event("change"));
+    yearTo.value = "2010";
+    yearTo.dispatchEvent(new window.Event("change"));
+
+    app.state.filters.page = 4;
+    apply.click();
+
+    await waitFor(() => searchRequests().length > before);
+
+    const url = searchRequests().at(-1).url;
+
+    assert.equal(app.state.filters.page, 1);
+    assert.equal(url.searchParams.get("page"), "1");
+    assert.equal(url.searchParams.get("limit"), "50");
+    assert.equal(url.searchParams.has("query"), false);
+    assert.equal(url.searchParams.get("year_from"), "2000");
+    assert.equal(url.searchParams.get("year_to"), "2010");
+    assert.equal(url.searchParams.get("rating_from"), "6");
+    assert.equal(url.searchParams.get("rating_to"), "9");
+    assert.equal(url.searchParams.get("type"), "movie");
+    assert.equal(url.searchParams.get("sort"), "year_desc");
+    assert.deepEqual(url.searchParams.getAll("genre"), ["драма"]);
+    assert.deepEqual(url.searchParams.getAll("country"), ["Россия"]);
+});
+
+test("applying filters rejects an inverted rating range without a search request", async () => {
+    await openCatalogControls();
+    openCatalogFilters();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const [ratingFrom, ratingTo] = catalogFilterGroup(
+        "Рейтинг Кинопоиска"
+    ).querySelectorAll("input");
+
+    ratingFrom.value = "9";
+    ratingFrom.dispatchEvent(new window.Event("change"));
+    ratingTo.value = "2";
+    ratingTo.dispatchEvent(new window.Event("change"));
+
+    document.getElementById("toast-region").replaceChildren();
+
+    const before = searchRequests().length;
+    const apply = [
+        ...document.querySelectorAll("#filter-panel .filter-actions button"),
+    ].find((control) => control.textContent === "Применить");
+
+    assert.ok(apply, "the filter apply button is missing");
+
+    apply.click();
+
+    await waitFor(() =>
+        document.querySelector("#toast-region .toast.error")
+    );
+    await flush(10);
+
+    assert.match(
+        document.querySelector("#toast-region .toast.error").textContent,
+        /Проверьте диапазон рейтинга от 0 до 10\./
+    );
+    assert.equal(
+        searchRequests().length,
+        before,
+        "invalid rating filters must not start a search request"
+    );
+    assert.equal(app.state.filters.ratingFrom, "9");
+    assert.equal(app.state.filters.ratingTo, "2");
+});
+
+test("resetting filters keeps the page size, restores every other default and refreshes the catalog", async () => {
+    await openCatalogControls();
+    openCatalogFilters();
+
+    app.state.filters.limit = 100;
+    app.state.filters.page = 3;
+    app.state.filters.query = "старый запрос";
+    app.state.filters.yearFrom = "2000";
+    app.state.filters.yearTo = "2010";
+    app.state.filters.ratingFrom = "6";
+    app.state.filters.ratingTo = "9";
+    app.state.filters.type = "movie";
+    app.state.filters.sort = "year_asc";
+    app.state.filters.genre = ["драма"];
+    app.state.filters.country = ["Россия"];
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const before = searchRequests().length;
+    const reset = [
+        ...document.querySelectorAll("#filter-panel .filter-actions button"),
+    ].find((control) => control.textContent === "Сбросить");
+
+    assert.ok(reset, "the filter reset button is missing");
+
+    reset.click();
+
+    await waitFor(() => searchRequests().length > before);
+
+    assert.deepEqual(app.state.filters, {
+        query: "",
+        page: 1,
+        limit: 100,
+        yearFrom: "",
+        yearTo: "",
+        ratingFrom: "",
+        ratingTo: "",
+        type: "",
+        sort: "rating_desc",
+        genre: [],
+        country: [],
+    });
+    assert.ok(
+        document
+            .querySelector(".filter-disclosure")
+            .classList.contains("open")
+    );
+    assert.equal(document.querySelector("#filter-panel").inert, false);
+    assert.equal(document.querySelector(".page-size select").value, "100");
+    assert.equal(document.querySelector("#hero-search").value, "");
+    assert.deepEqual(
+        [...catalogFilterGroup("Год выпуска").querySelectorAll("input")].map(
+            (field) => field.value
+        ),
+        ["", ""]
+    );
+    assert.deepEqual(
+        [
+            ...catalogFilterGroup("Рейтинг Кинопоиска").querySelectorAll(
+                "input"
+            ),
+        ].map((field) => field.value),
+        ["", ""]
+    );
+    assert.equal(catalogFilterSelect("Тип").value, "");
+    assert.equal(catalogFilterSelect("Сортировка").value, "rating_desc");
+    assert.equal(catalogFilterChips("Жанры").length, 0);
+    assert.equal(catalogFilterChips("Страны").length, 0);
+
+    const url = searchRequests().at(-1).url;
+
+    assert.equal(url.searchParams.get("page"), "1");
+    assert.equal(url.searchParams.get("limit"), "50");
+    assert.equal(url.searchParams.has("query"), false);
+    assert.equal(url.searchParams.has("year_from"), false);
+    assert.equal(url.searchParams.has("type"), false);
+    assert.equal(url.searchParams.get("sort"), "rating_desc");
 });

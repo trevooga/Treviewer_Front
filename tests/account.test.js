@@ -1775,6 +1775,7 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         accountTabs: "account-tabs.js",
         accountShell: "account-shell.js",
         genreCollections: "genre-collections.js",
+        catalogControls: "catalog-controls.js",
     };
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
     const browserScriptTags = [...html.matchAll(/<script\b([^>]*)><\/script>/g)]
@@ -1822,6 +1823,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         browserScripts.indexOf("genre-collections.js") > browserScripts.indexOf("account-shell.js"),
         "genre-collections.js must load after account-shell.js"
+    );
+    assert.equal(
+        browserScripts.filter((src) => src === "catalog-controls.js").length,
+        1,
+        "index.html must reference catalog-controls.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("catalog-controls.js") > browserScripts.indexOf("genre-collections.js"),
+        "catalog-controls.js must load after genre-collections.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("catalog-controls.js") < appIndex,
+        "catalog-controls.js must load before app.js"
     );
 
     assert.deepEqual(
@@ -1877,6 +1891,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         harnessRequires.indexOf("genre-collections.js") > harnessRequires.indexOf("account-shell.js"),
         "genre-collections.js must be required after account-shell.js"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "catalog-controls.js").length,
+        1,
+        "tests/setup.js must require catalog-controls.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("catalog-controls.js") > harnessRequires.indexOf("genre-collections.js"),
+        "catalog-controls.js must be required after genre-collections.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("catalog-controls.js") < harnessAppIndex,
+        "catalog-controls.js must be required before app.js"
     );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(
