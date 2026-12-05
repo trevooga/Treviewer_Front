@@ -1,0 +1,253 @@
+# AGENTS_CHANGELOG.md
+
+Local agent work log. Keep the latest entries immediately below this header.
+All agents use the project-journal command through the supervisor. The command
+captures the final branch and HEAD and serializes each complete insertion.
+
+<!-- agent-journal-entries -->
+
+## 2026-12-05 — OpenCode developer / deepseek/deepseek-flash
+
+- Task ID: treviewer-auth-extraction-phase1
+- Role: developer (journal record)
+- Start branch: unavailable in this isolated journal snapshot (no `.git` metadata)
+- Base HEAD: not exposed here; task target was `origin/main` with movie collections
+- End branch: unavailable (orchestrator owns the candidate branch)
+- End HEAD: unavailable (this step made no commit)
+- Result commit: none (working tree left uncommitted; no push or deploy)
+- Status: code extraction complete in the candidate; static packaging/order checks observed here; runtime CI and Docker gates not run in this journal-only step; no independent review and no release claimed
+- Done: Moved the login/registration modal into `auth.js`; reduced `app.js` to a 3-line `openAuthModal(mode)` adapter that calls `ext.auth.open(mode)` plus the frozen `core` wiring. Added `auth.js` to browser/test load order, CI lint/coverage, the Docker `COPY` list, and the release static archive. Added auth integration/packaging tests and updated the project map with the phase-1 extraction and follow-up roadmap.
+- Changed files/functions: `auth.js` (new feature with `open`, form/validation/submit handling); `app.js` (`openAuthModal`, `initFeatures` core exports `setSession` and `refreshSocialState`, removed form implementation); `index.html`; `tests/setup.js`; `package.json` (`lint`, `coverage`); `Dockerfile`; `.github/workflows/release.yml`; `tests/auth.test.js`; `PROJECT_MAP.md`; `AGENTS_CHANGELOG.md`.
+- Checks executed (static inspection in this journal step): `index.html` loads `auth.js` before `app.js`; `tests/setup.js` requires `auth.js` before `app.js`; the lint script contains `node --check auth.js`; the coverage script contains `--test-coverage-include=auth.js`; the Docker `COPY` list includes `auth.js` exactly once; the release static archive includes `auth.js` exactly once; `app.js` has the `openAuthModal` adapter (5034–5036) plus frozen-core `setSession`/`refreshSocialState` wiring (6074) and no duplicate form code; `tests/auth.test.js` contains the packaging assertions — 8/8 static checks passed.
+- Test results: `npm ci`, `npm run lint`, `npm run coverage`, and Docker build/smoke were NOT executed by this journal-only step; no runtime pass counts are claimed. Docker build/smoke is unknown/skipped, not passed, and must be run by the tester/CI stage. The candidate snapshot has `app.js` at 6,160 lines (verified from the file), about 304 lines fewer than the historical 6,464-line reference; the reduction is approximate because the live remote base was not verifiable in this snapshot.
+- Nuances: The earlier `.auth-switch button` regression is addressed by loading `auth.js` before `app.js` in both `index.html` and `tests/setup.js`, and by keeping the real `#auth-button` → `openAuthModal` → `ext.auth.open` path. Docker/release runtime checks remain for the tester/CI stage. No independent reviewer approval and no release publication are claimed.
+- Previous unresolved issues: source-checkout branch/HEAD and Docker daemon availability were not captured here.
+- New unresolved issues: runtime CI gates and Docker image smoke-testing are still pending.
+- Resolved issues and confirmation: The auth modal now has a single implementation in `auth.js`; reading `app.js:5034–5036` and `initFeatures` confirms no duplicate form, validation, switching, or submit code remains there.
+- PROJECT_MAP.md: updated with the `auth.js` dependency and public contract, load order, CI/coverage, Docker and release packaging, test inventory, the new `app.js` line index, and the follow-up decomposition roadmap.
+- Recommendations and next steps: Run `npm ci`, `npm run lint`, `npm run coverage`, and the Docker build/smoke checks in the tester/release stage, then complete the independent read-only review before committing. Next extraction candidates: comments, player, account tabs, genre collections, catalog search/rendering.
+
+## 2026-12-02T00:21:31+03:00 — Codex / GPT-6
+
+- Task ID: catalog-complete-cards-2026-12-02
+- Role: supervisor
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `36e20989c3b2ca8d5a24f99b23e3f9561471a2a8`
+- Result commit: 36e20989c3b2ca8d5a24f99b23e3f9561471a2a8
+- Status: done
+- Сделано: сделал и сверил полную копию фронтенда в соседнем репозитории API. Проверил исходный код и карту. Последовательно запустил developer, qwen-tester и gemini-reviewer через OpenCode. После проверки изолировал резервный постер в каталоге, сохранил исходное описание в раскрытии и уточнил текст пустой страницы. Передал финальный diff Gemini повторно. Обновил стенд и собрал предыдущие правки фронтенда и новый фильтр в один локальный коммит.
+- Изменённые файлы: app.js, tests/catalog.test.js; в том же коммите предыдущие index.html, profile.js, styles.css и tests/account.test.js. Локально актуализированы PROJECT_MAP.md и AGENTS_CHANGELOG.md, в каталог стенда добавлены четыре тестовые записи. Резервная папка Treviewer_Front-backup-2026-12-02-000154 в treviewerAPI исключена через его локальный Git exclude.
+- Запущенные тесты: npm run lint, npm test, git diff --check, HTTP-проверки стенда и браузерный сценарий Chromium в сетке, списке и на ширине 390 px.
+- Результаты тестов: 64/64 в финальном прогоне. Стенд возвращает 14 записей, включая четыре контрольные, а каталог показывает 10. Проверены поиск только неполной записи, переход на пустую страницу и обратно, доступный полный постер при 404 превью, удаление при двух 404. Gemini завершил два статических прохода без замечаний.
+- Нюансы: серверный счётчик и пагинация охватывают исходные записи. Лениво загружаемые постеры исключаются при фактической ошибке. Изменения каталога относятся к фронтенду.
+- Прежние нерешённые проблемы: публикация ждёт решения пользователя. Прежние правки API остаются в отдельном рабочем дереве.
+- Новые нерешённые проблемы: нет.
+- Закрытые проблемы и подтверждение: карточки без имени, описания и доступного постера отфильтрованы в реальном браузере. Пустая страница сохраняет пагинацию, а неполный ответ детали не стирает описание.
+- PROJECT_MAP.md: обновлены актуальные ссылки каталога, постеров, кабинета и профиля, описаны серверные границы пагинации и поведение при ошибке картинки.
+- Рекомендации и следующие шаги: пользователь проверяет http://127.0.0.1:4173/#/ и отдельно решает вопрос публикации.
+
+
+## 2026-12-02T00:20:53+03:00 — gemini-reviewer / google/gemini-3.5-flash-lite
+
+- Task ID: catalog-complete-cards-2026-12-02
+- Role: reviewer
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+- Сделано: два статических прохода по diff app.js и tests/catalog.test.js. Во втором проверены ограничение резервного постера каталогом, обработка отсоединённой картинки, сохранение исходного описания и сообщение пустой страницы.
+- Изменённые файлы: нет.
+- Запущенные тесты: нет, роль ревьюера не запускает команды. Проверено содержание регрессионных тестов и результаты независимого прогона.
+- Результаты тестов: собственного прогона нет. По коду и тестам блокирующих и некритических замечаний не выявлено.
+- Нюансы: серверная пагинация сохраняется, даже когда после отсева страница пуста. Фолбэк служит только каталогу и его раскрытой панели.
+- Прежние нерешённые проблемы: возможный дрейф ссылок на строки в карте проекта.
+- Новые нерешённые проблемы: нет.
+- Закрытые проблемы и подтверждение: повторным статическим ревью подтверждены сохранение описания, защита от устаревших событий и работа пустого состояния.
+- PROJECT_MAP.md: предложил уточнить описание renderSearchResults, posterUrls, isCompleteCatalogMovie и catalogEmptyState.
+- Рекомендации и следующие шаги: проверить финальную версию на локальном стенде.
+
+
+## 2026-12-02T00:18:48+03:00 — qwen-tester / local/qwen
+
+- Task ID: catalog-complete-cards-2026-12-02
+- Role: tester
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+- Сделано: прочитал карту, журнал, tests/catalog.test.js и участки рендера в app.js. Сопоставил проверку полей с тестами короткого описания и полного постера, а также пустой страницы.
+- Изменённые файлы: нет.
+- Запущенные тесты: node --test tests/catalog.test.js и npm test.
+- Результаты тестов: 8/8 тестов каталога и 63/63 в полном прогоне, без провалов.
+- Нюансы: тесты имитируют error картинки и показывают, что пагинация строится по ответу API даже при нуле карточек. Сетевой сценарий в реальном браузере проверяет supervisor.
+- Прежние нерешённые проблемы: по отсеиванию до реализации регрессия не была покрыта.
+- Новые нерешённые проблемы: нет.
+- Закрытые проблемы и подтверждение: подтверждены сохранение короткого описания и полного постера, удаление карточки с двумя нерабочими адресами, закрытие открытой панели и доступность пагинации.
+- PROJECT_MAP.md: раздел каталога должен отражать renderSearchResults и posterElement.
+- Рекомендации и следующие шаги: оставить отдельный тест ошибки постера и сохранить покрытие пустой страницы.
+
+
+## 2026-12-02T00:15:03+03:00 — developer / opencode/deepseek-v4.1-flash-free
+
+- Task ID: catalog-complete-cards-2026-12-02
+- Role: developer
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: done
+- Сделано: добавил фильтрацию в renderSearchResults и резервную загрузку постера. Исчерпание адресов убирает карточку и закрывает связанную панель. При пустой после фильтрации странице сохранил пагинацию. Обновил старые фикстуры и добавил четыре регрессионных теста.
+- Изменённые файлы: app.js и tests/catalog.test.js.
+- Запущенные тесты: node --test tests/catalog.test.js, npm run lint, npm test.
+- Результаты тестов: 8/8 тестов каталога, 63/63 в полном прогоне, lint пройден.
+- Нюансы: патч наложен поверх предыдущих локальных правок. Счётчик и границы страниц берутся из API. Постеры загружаются лениво, а нерабочий адрес определяется через error.
+- Прежние нерешённые проблемы: устаревшие номера строк карты и дальнейшая публикация. Публикация не проверялась.
+- Новые нерешённые проблемы: на этапе разработки не заявлены.
+- Закрытые проблемы и подтверждение: тестами подтверждены отсев неполных записей, резервный адрес, удаление карточки, закрытие открытой панели и доступность пагинации.
+- PROJECT_MAP.md: предложил обновить ссылки на renderSearchResults, проверки обязательных данных и обработку ошибки posterElement.
+- Рекомендации и следующие шаги: независимый тест Qwen, ограниченное ревью Gemini и проверка на стенде.
+
+
+## 2026-12-02T00:04:24+03:00 — Codex / GPT-6
+
+- Task ID: treviewer-preview-2026-12-01
+- Role: local-preview
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: done
+- Сделано: поднял отдельные PostgreSQL и Redis, настоящий локальный API и прокси фронтенда на 127.0.0.1:4173. Засеял тестовый профиль, три дружбы, локальные постеры, оценки, избранное и зашифрованный диалог.
+- Изменённые файлы: скрипты, фикстуры и база в ~/.local/state/treviewer-preview-20261201, отдельный пользовательский сервис treviewer-preview-20261201.service. Исходники репозитория не менялись.
+- Запущенные тесты: /health, проверка идентификаторов и данных API, вход и пользовательские сценарии через Chromium.
+- Результаты тестов: видны десять карточек избранного из одиннадцати записей и шесть карточек отзывов из семи записей. Проверены три друга, открытие чата, удаление и восстановление тестовой дружбы, видимость «Наверх».
+- Нюансы: сервер слушает loopback и использует локальный каталог фикстур. Постеры без данных в HAR заменены тестовыми изображениями.
+- Прежние нерешённые проблемы: производство не использовалось для проверки.
+- Новые нерешённые проблемы: нет.
+- Закрытые проблемы и подтверждение: стенд доступен в обычном браузере и проверен пользователем.
+- PROJECT_MAP.md: локальный стенд существует отдельно от исходников.
+- Рекомендации и следующие шаги: использовать существующий стенд для следующей регрессии.
+
+
+## 2026-12-02T00:04:24+03:00 — Codex / GPT-6
+
+- Task ID: treviewer-profile-fixes-2026-12-01
+- Role: implementation
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: done
+- Сделано: разместил настройки рядом с раскрытием друзей в мобильном профиле, добавил аватары и кнопки сообщения и удаления, связал «Наверх» с прокруткой, объединил карточки избранного и оценок по ID ответа каталога. Отзыв открывается по сохранённому ID для редактирования выбранной записи.
+- Изменённые файлы: app.js, index.html, profile.js, styles.css, tests/account.test.js. В соседнем API изменены internal/handler/{social,user}.go, internal/repository/queries.go и internal/service/social.go. Существующее поле profile_pic сохранено.
+- Запущенные тесты: npm run lint, npm test, go test ./..., go vet ./..., браузерные проверки Chromium и WebKit, проверка HTTP с отдельными PostgreSQL и Redis.
+- Результаты тестов: 59 тестов фронтенда прошли. В API проверены поля, аватары, пагинация и удаление. Оба браузера подтвердили экран 320 px, управление друзьями, короткую и длинную страницы, объединение дублей и переход к исходному отзыву.
+- Нюансы: в HAR запросы 5451350 и 1271405 возвращали один фильм ID 5451350. Одинаковые названия разных фильмов сохраняются, оценки в базе не мигрировали.
+- Прежние нерешённые проблемы: правила порядка загрузки модулей сохранены, отсылки к строкам карты требуют периодической сверки.
+- Новые нерешённые проблемы: на момент записи пользователь подтвердил проверку; публикация ожидает отдельного решения.
+- Закрытые проблемы и подтверждение: четыре правки проверены тестами и браузером, пользователь подтвердил результат на стенде.
+- PROJECT_MAP.md: разделы кабинета, рендера профиля, списка друзей и футера подлежат синхронизации с текущим кодом.
+- Рекомендации и следующие шаги: проверять обе ветки при подготовке к публикации.
+
+
+## 2026-12-02T00:04:24+03:00 — qwen-tester / local/qwen
+
+- Task ID: treviewer-profile-fixes-2026-12-01
+- Role: synthetic regression review
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+- Сделано: через task получил синтетический вопрос о повторном удалении оценки при частичном сбое. Предложил проверять временную ошибку и повторную попытку.
+- Изменённые файлы: нет.
+- Запущенные тесты: один вызов qwen-tester через OpenCode supervisor. Репозиторий агент не запускал.
+- Результаты тестов: подагент завершил вызов и вернул ответ. Проверку поведения приложения затем выполнил Codex.
+- Нюансы: агент получил синтетические данные. HAR, секреты и исходники не передавались.
+- Прежние нерешённые проблемы: фактический регрессионный тест до реализации отсутствовал.
+- Новые нерешённые проблемы: нет.
+- Закрытые проблемы и подтверждение: подтверждён вызов именованного подагента через task.
+- PROJECT_MAP.md: изменений по этому эксперименту не нужно.
+- Рекомендации и следующие шаги: сценарий повторной попытки покрыть самостоятельным тестом.
+
+
+## 2026-12-02T00:04:24+03:00 — OpenCode supervisor / local/qwen
+
+- Task ID: treviewer-profile-fixes-2026-12-01
+- Role: synthetic smoke probe
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+- Сделано: пробный прямой запуск модели с синтетическим примером двух сохранённых ID одного фильма. Предложены сценарии про совпадающие названия, асинхронную загрузку и удаление оценки.
+- Изменённые файлы: нет.
+- Запущенные тесты: один синтетический запрос через opencode run, исходники агенту не передавались.
+- Результаты тестов: ответ получен. Параметр --agent qwen-tester у CLI переключился на supervisor, поэтому настоящий вызов подагента проверен отдельно.
+- Нюансы: предложенные примеры тестов были эскизами, а не результатами запуска.
+- Прежние нерешённые проблемы: исходный дефект задвоения на этом этапе сохранялся.
+- Новые нерешённые проблемы: ограничение CLI на прямой запуск подагента.
+- Закрытые проблемы и подтверждение: локальная модель отвечает через OpenCode.
+- PROJECT_MAP.md: изменений по этому эксперименту не нужно.
+- Рекомендации и следующие шаги: отдельно проверить делегирование через task.
+
+
+## 2026-12-01T22:51:55+03:00 — Codex Work / GPT-6
+
+- Task ID: opencode-setup-2026-12-01
+- Role: setup and verification
+- Start branch: codex/frontend-redesign
+- Base HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- End branch: codex/frontend-redesign
+- End HEAD: `634f8ef7790e83b0ecaa62c265c461d6e6f26d1a`
+- Result commit: none (HEAD unchanged)
+- Status: done
+- Done: configured authenticated OpenCode 1.19.6 user service, linger, OpenAI OAuth supervisor, DeepSeek Flash Free developer, Qwen tester, global agent workflow, and serialized local reporting.
+- Modified files: global `opencode.json`, `AGENTS.md`, `bin/project-journal`, service unit and credentials file. In this worktree, `PROJECT_MAP.md`, local `AGENTS_CHANGELOG.md` and Git's local exclude list. No application source changes.
+- Tests executed: unauthenticated, wrong-password and authenticated HTTP checks; Qwen health, model identity and file read; DeepSeek Flash Free generation; GPT-to-DeepSeek and GPT-to-Qwen Task calls; 16 concurrent journal writes; forced systemd recovery and health check.
+- Test results: HTTP 401 without valid credentials and 200 with them. Both named child sessions completed and copied the right token. Qwen and DeepSeek direct probes passed. Each journal entry appeared once and the old journal stayed byte-for-byte intact. OpenCode restarted after the test failure; service is enabled with linger. Application tests were outside this setup task.
+- Nuances: the previous standalone server was replaced on 127.0.0.1:4096. Qwen uses the existing 49,152-token service and remains disabled at boot. Bash and edit approvals are retained. The linked report is local to this Git checkout.
+- Previous unresolved issues: the existing map warns that source line references can drift and that `profile.js` and `messenger.js` must load before `app.js` through the `feature(core)` contract. These application details were not retested during setup.
+- New unresolved issues: Gemini and Kimi billing was not verified at account level, so neither is active. A full Ubuntu reboot was not performed. Qwen needs its existing manual startup after a reboot.
+- Resolved issues: OpenCode now authenticates requests and restarts through systemd. The stale GPT-OSS model entry is gone. The historical singular journal was preserved inside the new plural journal.
+- PROJECT_MAP.md: added a section describing project startup checks, documentation updates, and how the supervisor records each agent.
+- Recommendations: none for the application. Start Qwen when needed after a reboot and keep cloud providers disabled until their extra-cost settings are verified.
+
+
+## Legacy journal (preserved verbatim)
+
+# Agent Changelog
+
+Local log of changes made by AI agents. This file is intentionally gitignored:
+it is a working memory for agents on this machine, not part of the shipped repo.
+
+## Entry format
+
+```
+## YYYY-MM-DD — <model>
+- Done: <what was changed and in which files/functions>
+- Nuances: <problems found / caveats / how they manifest, or "none">
+```
+
+Rules:
+- One entry per agent session/task; newest entries on top (below this header).
+- Keep it short but specific: files, function names, routes.
+- Mention anything a future agent must know (broken behavior, assumptions, follow-ups).
+- Do not duplicate the diff; summarize the intent and impact.
+
+---
+
+## 2026-12-01 — deepseek-v4.1-flash-free
+- Done: Explored the whole project. Created `PROJECT_MAP.md` (English navigation map: architecture, file-by-file responsibilities, function/line index for `app.js`, `crypto.js`, `profile.js`, `messenger.js`, CSS sections, routing, API surface, state/events, security rules, task→code lookup). Created this `AGENT_CHANGELOG.md` and added it to `.gitignore`.
+- Nuances: `app.js` is a ~5.9k-line IIFE, so the map relies on line numbers that drift after edits — re-check with grep when line refs look off. `profile.js`/`messenger.js` must load before `app.js` and must use the `feature(core)` contract. The changelog is gitignored, so entries stay local and are not shared through git.
