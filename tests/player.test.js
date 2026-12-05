@@ -204,7 +204,7 @@ function testNode(tag, options = {}, children = []) {
     return element;
 }
 
-function playerFeatureWithCore(core) {
+function featureFactoriesNamed(name) {
     const features = globalThis.TREVIEWER_FEATURES;
 
     assert.ok(
@@ -212,15 +212,25 @@ function playerFeatureWithCore(core) {
         "no TREVIEWER_FEATURES were registered"
     );
 
-    const feature = features.at(-1)(core);
+    const pattern = new RegExp(`\\bname:\\s*["']${name}["']`);
 
-    assert.equal(
-        feature.name,
-        "player",
-        "player.js must be the last registered feature before app.js"
-    );
+    return features.filter((factory) => pattern.test(String(factory)));
+}
+
+function featureWithCore(name, core) {
+    const matches = featureFactoriesNamed(name);
+
+    assert.equal(matches.length, 1, `${name} must be registered exactly once`);
+
+    const feature = matches[0](core);
+
+    assert.equal(feature.name, name);
 
     return feature;
+}
+
+function playerFeatureWithCore(core) {
+    return featureWithCore("player", core);
 }
 
 test.beforeEach(async () => {
@@ -314,6 +324,21 @@ test("player feature is registered and the app adapter delegates to its public r
 
     viaExtension.remove();
     viaAdapter.remove();
+});
+
+test("player and accountTabs each register exactly once as independent features", () => {
+    assert.equal(
+        featureFactoriesNamed("player").length,
+        1,
+        "player must register exactly once"
+    );
+    assert.equal(
+        featureFactoriesNamed("accountTabs").length,
+        1,
+        "accountTabs must register exactly once"
+    );
+    assert.equal(app.ext.player.name, "player");
+    assert.equal(app.ext.accountTabs.name, "accountTabs");
 });
 
 test("player fetch uses auth:false so a 401 does not end the signed-in session", async () => {
@@ -506,43 +531,85 @@ test("movie route places the player after the detail hero and loads it automatic
     assert.equal(call.init.method, "GET");
 });
 
-test("static packaging includes player.js exactly once before app.js and in every asset list", () => {
+test("static packaging includes player.js and account-tabs.js exactly once before app.js in every asset list", () => {
+    const featureScripts = [
+        "profile.js",
+        "messenger.js",
+        "auth.js",
+        "comments.js",
+        "player.js",
+        "account-tabs.js",
+    ];
     const scripts = htmlScriptEntries(readProjectFile("index.html")).filter(
         ({ src }) => src
     );
     const scriptSources = scripts.map(({ src }) => src);
     const playerIndex = scriptSources.indexOf("player.js");
+    const accountTabsIndex = scriptSources.indexOf("account-tabs.js");
     const commentsIndex = scriptSources.indexOf("comments.js");
     const appIndex = scriptSources.indexOf("app.js");
 
     assert.equal(countToken(scriptSources, "player.js"), 1);
+    assert.equal(countToken(scriptSources, "account-tabs.js"), 1);
     assert.ok(commentsIndex >= 0, "comments.js must stay loaded in index.html");
     assert.ok(
         playerIndex > commentsIndex,
         "player.js must load after comments.js in index.html"
     );
-    assert.ok(appIndex > playerIndex, "player.js must load before app.js in index.html");
+    assert.ok(
+        accountTabsIndex > playerIndex,
+        "account-tabs.js must load after player.js in index.html"
+    );
+    assert.ok(
+        appIndex > accountTabsIndex,
+        "account-tabs.js must load before app.js in index.html"
+    );
     assert.match(
         scripts[playerIndex].attrs,
         /\bdefer\b/i,
         "the player script must stay deferred"
     );
+    assert.match(
+        scripts[accountTabsIndex].attrs,
+        /\bdefer\b/i,
+        "the account-tabs script must stay deferred"
+    );
+    for (const name of featureScripts) {
+        assert.ok(scriptSources.includes(name), `${name} must load in index.html`);
+        assert.ok(
+            scriptSources.indexOf(name) < appIndex,
+            `${name} must load before app.js in index.html`
+        );
+    }
 
     const loaded = testLoaderEntries(readProjectFile("tests/setup.js"));
     const loadedPlayerIndex = loaded.indexOf("player.js");
+    const loadedAccountTabsIndex = loaded.indexOf("account-tabs.js");
     const loadedCommentsIndex = loaded.indexOf("comments.js");
     const loadedAppIndex = loaded.indexOf("app.js");
 
     assert.equal(countToken(loaded, "player.js"), 1);
+    assert.equal(countToken(loaded, "account-tabs.js"), 1);
     assert.ok(loadedCommentsIndex >= 0, "comments.js must stay loaded in the harness");
     assert.ok(
         loadedPlayerIndex > loadedCommentsIndex,
         "player.js must load after comments.js in the test harness"
     );
     assert.ok(
-        loadedAppIndex > loadedPlayerIndex,
-        "player.js must load before app.js in the test harness"
+        loadedAccountTabsIndex > loadedPlayerIndex,
+        "account-tabs.js must load after player.js in the test harness"
     );
+    assert.ok(
+        loadedAppIndex > loadedAccountTabsIndex,
+        "account-tabs.js must load before app.js in the test harness"
+    );
+    for (const name of featureScripts) {
+        assert.ok(loaded.includes(name), `${name} must load in the test harness`);
+        assert.ok(
+            loaded.indexOf(name) < loadedAppIndex,
+            `${name} must load before app.js in the test harness`
+        );
+    }
 
     const scriptsPackage = JSON.parse(readProjectFile("package.json")).scripts;
     const lintTargets = nodeCheckTargets(scriptsPackage.lint);
@@ -550,6 +617,8 @@ test("static packaging includes player.js exactly once before app.js and in ever
 
     assert.equal(countToken(lintTargets, "player.js"), 1);
     assert.equal(countToken(coverageTargets, "player.js"), 1);
+    assert.equal(countToken(lintTargets, "account-tabs.js"), 1);
+    assert.equal(countToken(coverageTargets, "account-tabs.js"), 1);
     assert.ok(lintTargets.includes("comments.js"));
     assert.ok(coverageTargets.includes("comments.js"));
 
@@ -559,6 +628,7 @@ test("static packaging includes player.js exactly once before app.js and in ever
     );
 
     assert.equal(countToken(dockerSources, "player.js"), 1);
+    assert.equal(countToken(dockerSources, "account-tabs.js"), 1);
     assert.ok(dockerSources.includes("app.js"));
     assert.ok(dockerSources.includes("comments.js"));
 
@@ -568,6 +638,7 @@ test("static packaging includes player.js exactly once before app.js and in ever
         "expected one static release archive command"
     );
     assert.equal(countToken(releaseArchives[0].sources, "player.js"), 1);
+    assert.equal(countToken(releaseArchives[0].sources, "account-tabs.js"), 1);
     assert.ok(releaseArchives[0].sources.includes("app.js"));
     assert.ok(releaseArchives[0].sources.includes("comments.js"));
 });

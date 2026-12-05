@@ -8,9 +8,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "lint": "node --check app.js && node --check config.js && node --check crypto.js && node --check profile.js && node --check messenger.js && node --check auth.js && node --check comments.js && node --check player.js",
+    "lint": "node --check app.js && node --check config.js && node --check crypto.js && node --check profile.js && node --check messenger.js && node --check auth.js && node --check comments.js && node --check player.js && node --check account-tabs.js",
     "test": "node --test \"tests/*.test.js\"",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=app.js --test-coverage-include=crypto.js --test-coverage-include=profile.js --test-coverage-include=messenger.js --test-coverage-include=auth.js --test-coverage-include=comments.js --test-coverage-include=player.js --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"tests/*.test.js\""
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=app.js --test-coverage-include=crypto.js --test-coverage-include=profile.js --test-coverage-include=messenger.js --test-coverage-include=auth.js --test-coverage-include=comments.js --test-coverage-include=player.js --test-coverage-include=account-tabs.js --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"tests/*.test.js\""
   },
   "devDependencies": {
     "jsdom": "^26.1.0"
