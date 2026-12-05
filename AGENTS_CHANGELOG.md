@@ -6,6 +6,21 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-05T23:40:10+03:00 — openai/gpt-6.2-sol
+
+- Task ID: treviewer-movie-detail-extraction-phase12
+- Role: supervisor
+- Start branch: codex/run-dhz7jfgv-treviewer
+- Base HEAD: `4036a778ecba2d0591213602b8ffcac7177e00b7`
+- End branch: codex/run-rbgicz9l-treviewer
+- End HEAD: `2d9be824b97524c56a5904392753c48323f4e7f3`
+- Result commit: 2d9be824b97524c56a5904392753c48323f4e7f3
+- Status: done
+- Outcome: extracted movie-detail presentation builders; `app.js` fell from 2,517 to 2,107 lines (-410). Route/API orchestration remains in `app.js`.
+- Tests: npm ci, lint, coverage, diff check, Qwen read-only tester, Docker build/HTTP smoke passed. Gemini Flash Lite read-only review approved. Automated reviewer transport exceeded its text limit; delegated focused review completed.
+- Components: `movieDetail` builders in `movie-detail.js`; app adapters in `app.js`; script/package wiring in `index.html`, `tests/setup.js`, `package.json`, `Dockerfile`, release workflow; regressions in `tests/player.test.js`, `tests/catalog.test.js`, and `tests/account.test.js`; `PROJECT_MAP.md`.
+
+
 ## 2026-12-05T23:04:35+03:00 — openai/gpt-6.2-sol
 
 - Task ID: treviewer-catalog-cards-extraction-phase11
