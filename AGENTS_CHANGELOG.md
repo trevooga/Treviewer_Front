@@ -6,6 +6,22 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-06T01:46:41+03:00 — openai/gpt-6.2-sol
+
+- Task ID: treviewer-modal-ui-extraction-phase15
+- Role: supervisor
+- Start branch: codex/run-wzhympia-treviewer
+- Base HEAD: `5e63a8b71b932b8220fe890c4a8fea6efd620a15`
+- End branch: codex/run-g8pxr46k-treviewer
+- End HEAD: `e1f8af30ee2a5d3e363154f7190167fc133a5e8a`
+- Result commit: e1f8af30ee2a5d3e363154f7190167fc133a5e8a
+- Status: partial
+- Outcome: Extracted `modalUI` into `modal-ui.js`; `app.js` reduced from 1,768 to 1,610 lines (-158). Added focused modal behavior coverage and shared package wiring.
+- Tests: `npm ci`, `npm run lint`, `npm run coverage`, `git diff --check`, and Docker build passed; `modal-ui.js` coverage is 100% lines/branches. Qwen tester passed after one fixture correction.
+- Components: modal focus/inert/backdrop/open/close/confirmation behavior; app adapters, Escape handling, loaders and packaging.
+- Review: automated Gemini reviewer returned `Invalid or oversized text`; no independent review approval is claimed. Manual diff inspection only. No push/deploy.
+
+
 ## 2026-12-06T01:07:03+03:00 — openai/gpt-6.2-sol
 
 - Task ID: treviewer-movie-page-extraction-phase14
