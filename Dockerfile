@@ -10,7 +10,7 @@ RUN apk upgrade --no-cache libexpat libxml2 zlib
 ENV API_UPSTREAM=http://host.docker.internal:9999
 
 COPY --chown=101:101 docker/default.conf.template /etc/nginx/templates/default.conf.template
-COPY --chown=101:101 index.html app.js auth.js comments.js config.js crypto.js profile.js messenger.js player.js account-tabs.js account-shell.js genre-collections.js catalog-controls.js catalog-page.js catalog-search.js catalog-cards.js movie-detail.js social-state.js styles.css logo.svg /usr/share/nginx/html/
+COPY --chown=101:101 index.html app.js auth.js comments.js config.js crypto.js profile.js messenger.js player.js account-tabs.js account-shell.js genre-collections.js catalog-controls.js catalog-page.js catalog-search.js catalog-cards.js movie-detail.js social-state.js movie-page.js styles.css logo.svg /usr/share/nginx/html/
 
 USER 101
 

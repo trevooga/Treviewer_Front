@@ -149,6 +149,10 @@ function detailPageChildren() {
     return [...article.children];
 }
 
+function detailPageClassNames() {
+    return detailPageChildren().map((element) => element.className);
+}
+
 function resetSurfaces() {
     document.querySelectorAll("[inert]").forEach((element) => {
         element.inert = false;
@@ -698,6 +702,95 @@ test("movieDetail registers once and each app builder forwards its argument and 
     }
 });
 
+test("moviePage registers exactly once with a render contract and the app adapter forwards the movie id", async () => {
+    assert.equal(
+        featureFactoriesNamed("moviePage").length,
+        1,
+        "moviePage must register exactly once"
+    );
+    assert.equal(app.ext.moviePage.name, "moviePage");
+    assert.equal(typeof app.ext.moviePage.render, "function");
+    assert.equal(typeof app.renderMovie, "function");
+
+    const feature = app.ext.moviePage;
+    const originalRender = feature.render;
+    const received = [];
+    const sentinel = { kind: "movie-page-result" };
+    const promised = { kind: "movie-page-promise-result" };
+
+    feature.render = (id) => {
+        received.push(id);
+
+        return Promise.resolve(sentinel);
+    };
+
+    try {
+        const result = await app.renderMovie(910009);
+
+        assert.deepEqual(received, [910009]);
+        assert.equal(result, sentinel);
+    } finally {
+        feature.render = originalRender;
+    }
+
+    feature.render = (id) => {
+        received.push(id);
+
+        return promised;
+    };
+
+    try {
+        assert.equal(await app.renderMovie(910010), promised);
+        assert.deepEqual(received, [910009, 910010]);
+    } finally {
+        feature.render = originalRender;
+    }
+
+    feature.render = () => Promise.reject(new Error("movie page failed"));
+
+    try {
+        await assert.rejects(
+            () => app.renderMovie(910012),
+            /movie page failed/,
+            "the app adapter must preserve a rejected completion"
+        );
+    } finally {
+        feature.render = originalRender;
+    }
+});
+
+test("plain and /watch movie hashes dispatch the same movie id and keep the watch distinction", async () => {
+    const id = 910011;
+    const feature = app.ext.moviePage;
+    const originalRender = feature.render;
+    const originalHash = window.location.hash;
+    const dispatched = [];
+
+    feature.render = (...args) => {
+        dispatched.push(args);
+    };
+
+    try {
+        setRoute(`#/movie/${id}`);
+        await flush(10);
+
+        assert.equal(window.location.hash, `#/movie/${id}`);
+        assert.deepEqual(app.currentRoute(), { kind: "movie", id });
+        assert.deepEqual(dispatched.at(-1), [id]);
+
+        setRoute(`#/movie/${id}/watch`);
+        await flush(10);
+
+        assert.equal(window.location.hash, `#/movie/${id}/watch`);
+        assert.deepEqual(app.currentRoute(), { kind: "movie", id, watch: true });
+        assert.deepEqual(dispatched.at(-1), [id]);
+        assert.deepEqual(dispatched, [[id], [id]]);
+    } finally {
+        feature.render = originalRender;
+        window.history.replaceState(null, "", `/${originalHash}`);
+    }
+});
+
 test("detail hero renders title, alternate title, metadata, ratings, description and a validated poster", () => {
     const movie = {
         id: 910001,
@@ -976,7 +1069,16 @@ test("movie route composes hero, player, people, fallback mark section and comme
         assert.ok(order.player < order.people);
         assert.ok(order.people < order.mark);
         assert.ok(order.mark < order.comments);
+        assert.deepEqual(detailPageClassNames(), [
+            "back-link",
+            "marker-hero",
+            "section player-section",
+            "marker-people",
+            "marker-mark",
+            "marker-comments",
+        ]);
         assert.equal(children[0].classList.contains("back-link"), true);
+        assert.equal(children[0].textContent, "← Вернуться к каталогу");
         assert.equal(markCalls, 1, "the fallback mark builder must be used once");
         assert.equal(
             indexOf("marker-review"),
@@ -994,6 +1096,7 @@ test("movie route composes hero, player, people, fallback mark section and comme
         await waitFor(() => document.activeElement === heading);
         assert.equal(heading.textContent, "Смотреть онлайн");
         assert.equal(heading.tabIndex, -1);
+        assert.equal(scrolled.length, 1, "the watch route must scroll once");
         assert.equal(scrolled[0].element, heading);
         assert.deepEqual(scrolled[0].options, { block: "start" });
     } finally {
@@ -1053,6 +1156,13 @@ test("movie route composes profile review and tag sections between people and co
     };
     comments.render = () => testNode("section", { className: "marker-comments" });
 
+    const originalScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
+    const scrolled = [];
+
+    window.HTMLElement.prototype.scrollIntoView = function (options) {
+        scrolled.push({ element: this, options });
+    };
+
     try {
         setRoute(`#/movie/${movie.id}`);
 
@@ -1075,11 +1185,26 @@ test("movie route composes profile review and tag sections between people and co
         assert.ok(order.people < order.review);
         assert.ok(order.review < order.tag);
         assert.ok(order.tag < order.comments);
+        assert.deepEqual(detailPageClassNames(), [
+            "back-link",
+            "marker-hero",
+            "section player-section",
+            "marker-people",
+            "marker-review",
+            "marker-tag",
+            "marker-comments",
+        ]);
         assert.equal(indexOf("marker-mark"), -1);
         assert.equal(children[0].classList.contains("back-link"), true);
         assert.equal(markCalls, 0, "the fallback mark builder must not run when profile exists");
         assert.deepEqual(reviewCalls, [[movie, movie.id]]);
         assert.deepEqual(tagCalls, [[movie]]);
+
+        const heading = mainContent().querySelector(".player-section h2");
+
+        assert.notEqual(document.activeElement, heading);
+        assert.equal(heading.hasAttribute("tabindex"), false);
+        assert.deepEqual(scrolled, [], "a plain movie route must not scroll to the player");
     } finally {
         detail.createDetailHero = original.hero;
         detail.createPeople = original.people;
@@ -1087,7 +1212,684 @@ test("movie route composes profile review and tag sections between people and co
         profile.createReviewSection = original.review;
         profile.createTagSection = original.tag;
         comments.render = original.comments;
+
+        if (originalScrollIntoView) {
+            window.HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+        } else {
+            delete window.HTMLElement.prototype.scrollIntoView;
+        }
     }
+});
+
+test("moviePage composes injected page sections in order and swaps review/tag for the fallback mark", async () => {
+    const id = 910031;
+    const movie = { id, name: "Фильм на границе", type: "movie" };
+    const invocations = [];
+    const mounted = [];
+    let profileAvailable = true;
+    const sentinels = {
+        hero: testNode("section", { className: "sentinel-hero" }),
+        player: testNode("section", { className: "sentinel-player" }),
+        people: testNode("section", { className: "sentinel-people" }),
+        review: testNode("section", { className: "sentinel-review" }),
+        tag: testNode("section", { className: "sentinel-tag" }),
+        mark: testNode("section", { className: "sentinel-mark" }),
+        comments: testNode("section", { className: "sentinel-comments" }),
+    };
+    const feature = featureWithCore("moviePage", {
+        node: (tag, options) => testNode(tag, options),
+        button: (text, className, action) => {
+            const element = testNode("button", {
+                className: `button ${className || ""}`,
+                text,
+            });
+
+            if (action) {
+                element.addEventListener("click", action);
+            }
+
+            return element;
+        },
+        clear: (element) => element.replaceChildren(),
+        $: (selector, root = document) => root.querySelector(selector),
+        setMain: (content) => {
+            mounted.push(content);
+            mainContent().replaceChildren(content);
+        },
+        api: async (path) => {
+            invocations.push(["api", path]);
+
+            return path.includes("/comments?") ? [] : movie;
+        },
+        currentRoute: () => ({ kind: "movie", id }),
+        isSignedIn: () => false,
+        readApiError: app.readApiError,
+        createDetailHero: (value) => {
+            invocations.push(["hero", value]);
+
+            return sentinels.hero;
+        },
+        createPeople: (value) => {
+            invocations.push(["people", value]);
+
+            return sentinels.people;
+        },
+        createMarkSection: (value) => {
+            invocations.push(["mark", value]);
+
+            return sentinels.mark;
+        },
+        createPlayerSection: (value) => {
+            invocations.push(["player", value]);
+
+            return sentinels.player;
+        },
+        createReviewSection: (...args) => {
+            invocations.push(["review", ...args]);
+
+            return sentinels.review;
+        },
+        createTagSection: (...args) => {
+            invocations.push(["tag", ...args]);
+
+            return sentinels.tag;
+        },
+        hasProfile: () => profileAvailable,
+        renderComments: (...args) => {
+            invocations.push(["comments", ...args]);
+
+            return sentinels.comments;
+        },
+        refreshSocialState: () => Promise.resolve(),
+    });
+
+    await feature.render(id);
+
+    assert.deepEqual(
+        [...mounted.at(-1).children].map((element) => element.className),
+        [
+            "back-link",
+            "sentinel-hero",
+            "sentinel-player",
+            "sentinel-people",
+            "sentinel-review",
+            "sentinel-tag",
+            "sentinel-comments",
+        ]
+    );
+    assert.equal(
+        mounted.at(-1).children[0].textContent,
+        "← Вернуться к каталогу"
+    );
+    assert.deepEqual(
+        invocations.filter(([kind]) => kind !== "api"),
+        [
+            ["hero", movie],
+            ["player", movie],
+            ["people", movie],
+            ["review", movie, id],
+            ["tag", movie],
+            ["comments", id, []],
+        ]
+    );
+
+    invocations.length = 0;
+    profileAvailable = false;
+
+    await feature.render(id);
+
+    assert.deepEqual(
+        [...mounted.at(-1).children].map((element) => element.className),
+        [
+            "back-link",
+            "sentinel-hero",
+            "sentinel-player",
+            "sentinel-people",
+            "sentinel-mark",
+            "sentinel-comments",
+        ]
+    );
+    assert.deepEqual(
+        invocations.filter(([kind]) => kind !== "api"),
+        [
+            ["hero", movie],
+            ["player", movie],
+            ["people", movie],
+            ["mark", movie],
+            ["comments", id, []],
+        ]
+    );
+});
+
+test("movie route refreshes social state after mounting the signed-in page", async () => {
+    const id = 910027;
+    const movie = { id, name: "Фильм с обновлением", year: 2024, type: "movie" };
+    const social = app.ext.socialState;
+    const originalRefresh = social.refreshSocialState;
+    const originalUser = app.state.user;
+    const observed = [];
+
+    app.state.user = { id: 7, display_name: "Анна", avatar_url: "" };
+    mockApi(`GET /api/v1/movies/${id}`, () => json(200, { data: movie }));
+    mockApi(`GET /api/v1/movies/${id}/comments`, () => json(200, { data: [] }));
+    mockPlayer(id);
+
+    social.refreshSocialState = () => {
+        observed.push({
+            hero: Boolean(mainContent().querySelector(".detail-hero")),
+            player: Boolean(mainContent().querySelector(".player-section")),
+            comments: Boolean(mainContent().querySelector("#comments-section")),
+        });
+
+        return Promise.resolve();
+    };
+
+    try {
+        setRoute(`#/movie/${id}`);
+
+        await waitFor(() => mainContent().querySelector("#comments-section"));
+        await waitFor(() => observed.length >= 1);
+        await flush(10);
+
+        assert.deepEqual(observed, [
+            { hero: true, player: true, comments: true },
+        ]);
+        assert.equal(app.state.user?.id, 7);
+    } finally {
+        social.refreshSocialState = originalRefresh;
+        app.state.user = originalUser;
+    }
+});
+
+test("movie route does not trigger a page-level social refresh for a guest", async () => {
+    const id = 910028;
+    const movie = { id, name: "Гостевой фильм", year: 2024, type: "movie" };
+    const social = app.ext.socialState;
+    const originalRefresh = social.refreshSocialState;
+    const originalUser = app.state.user;
+    const observed = [];
+
+    app.state.user = null;
+    mockApi(`GET /api/v1/movies/${id}`, () => json(200, { data: movie }));
+    mockApi(`GET /api/v1/movies/${id}/comments`, () => json(200, { data: [] }));
+    mockPlayer(id);
+
+    social.refreshSocialState = () => {
+        observed.push(true);
+
+        return Promise.resolve();
+    };
+
+    try {
+        setRoute(`#/movie/${id}`);
+
+        await waitFor(() => mainContent().querySelector("#comments-section"));
+        await flush(10);
+
+        assert.deepEqual(observed, []);
+        assert.equal(app.state.user, null);
+    } finally {
+        social.refreshSocialState = originalRefresh;
+        app.state.user = originalUser;
+    }
+});
+
+test("movie route keeps the loading shell until controlled movie and comments requests settle", async () => {
+    const id = 910018;
+    const movie = { id, name: "Фильм в загрузке", year: 2024, type: "movie" };
+    const moviePending = deferred();
+    const commentsPending = deferred();
+
+    mockApi(`GET /api/v1/movies/${id}`, () => moviePending.promise);
+    mockApi(`GET /api/v1/movies/${id}/comments`, () => commentsPending.promise);
+
+    setRoute(`#/movie/${id}`);
+    await flush(10);
+
+    const article = mainContent().querySelector("article.detail");
+
+    assert.ok(article, "the movie route must render its loading shell");
+    assert.ok(
+        article.querySelector(".skeleton.h-440"),
+        "the loading shell keeps the detail skeleton"
+    );
+    assert.equal(article.querySelector("#comments-section"), null);
+    assert.equal(article.querySelector(".detail-hero"), null);
+    assert.equal(article.children[0].classList.contains("back-link"), true);
+
+    const movieCalls = calls.filter(
+        ({ key }) => key === `GET /api/v1/movies/${id}`
+    );
+    const commentsCalls = calls.filter(
+        ({ key }) => key === `GET /api/v1/movies/${id}/comments`
+    );
+
+    assert.equal(movieCalls.length, 1);
+    assert.equal(commentsCalls.length, 1);
+
+    for (const call of [movieCalls[0], commentsCalls[0]]) {
+        assert.equal(call.init.method, "GET");
+        assert.equal(call.init.credentials, "same-origin");
+        assert.equal(call.init.redirect, "error");
+        assert.equal(call.init.referrerPolicy, "no-referrer");
+    }
+
+    assert.equal(movieCalls[0].url.pathname, `/api/v1/movies/${id}`);
+    assert.equal(movieCalls[0].url.search, "");
+    assert.equal(
+        commentsCalls[0].url.pathname,
+        `/api/v1/movies/${id}/comments`
+    );
+    assert.equal(commentsCalls[0].url.search, "?page=1&limit=50");
+
+    moviePending.resolve(json(200, { data: movie }));
+    await flush(20);
+
+    assert.ok(
+        mainContent().querySelector("article.detail"),
+        "the loading shell must stay mounted while comments are still pending"
+    );
+    assert.ok(
+        mainContent().querySelector(".skeleton.h-440"),
+        "resolving only the movie must keep the detail skeleton"
+    );
+    assert.equal(mainContent().querySelector(".detail-hero"), null);
+    assert.equal(mainContent().querySelector("#comments-section"), null);
+
+    commentsPending.resolve(json(200, { data: [] }));
+
+    const hero = await waitFor(() => mainContent().querySelector(".detail-hero"));
+
+    assert.match(hero.textContent, new RegExp(movie.name));
+    assert.ok(mainContent().querySelector("#comments-section"));
+});
+
+test("moviePage sends both initial requests with auth:false and keeps the Russian fallback at the injected boundary", async () => {
+    const id = 910019;
+    const recorded = [];
+    const feature = featureWithCore("moviePage", {
+        node: testNode,
+        button: (text, className, action) => {
+            const element = testNode("button", {
+                className: `button ${className || ""}`,
+                text,
+            });
+
+            if (action) {
+                element.addEventListener("click", action);
+            }
+
+            return element;
+        },
+        clear: (element) => element.replaceChildren(),
+        $: (selector, root = document) => root.querySelector(selector),
+        setMain: (content) => mainContent().replaceChildren(content),
+        api: async (path, options) => {
+            recorded.push({ path, options });
+
+            throw new Error("network down");
+        },
+        currentRoute: () => ({ kind: "movie", id }),
+        isSignedIn: () => false,
+        readApiError: app.readApiError,
+    });
+
+    await feature.render(id);
+
+    assert.deepEqual(
+        recorded.map(({ path }) => path),
+        [
+            `/api/v1/movies/${id}`,
+            `/api/v1/movies/${id}/comments?page=1&limit=50`,
+        ]
+    );
+    assert.deepEqual(
+        recorded.map(({ options }) => options),
+        [{ auth: false }, { auth: false }]
+    );
+    assert.equal(
+        mainContent().querySelector(".error-state").textContent,
+        "Не удалось открыть фильм."
+    );
+});
+
+test("movie route still renders the movie and empty comments when comments fail", async () => {
+    const id = 910020;
+    const movie = { id, name: "Фильм без комментариев", year: 2024, type: "movie" };
+
+    mockApi(`GET /api/v1/movies/${id}`, () => json(200, { data: movie }));
+    mockApi(`GET /api/v1/movies/${id}/comments`, () =>
+        json(500, { error: { message: "Комментарии недоступны." } })
+    );
+    mockPlayer(id);
+
+    setRoute(`#/movie/${id}`);
+
+    const commentsSection = await waitFor(() =>
+        mainContent().querySelector("#comments-section")
+    );
+
+    assert.equal(
+        mainContent().querySelector(".detail-hero h1").textContent,
+        movie.name
+    );
+    assert.equal(mainContent().querySelector(".error-state"), null);
+    assert.equal(
+        commentsSection.querySelector("#comment-count").textContent,
+        "0 комментариев"
+    );
+    assert.equal(
+        commentsSection.querySelector("#comments-list .empty").textContent,
+        "Пока нет комментариев. Начните разговор."
+    );
+});
+
+test("movie route renders the movie when the optional comments request fails after the movie settles", async () => {
+    const id = 910029;
+    const movie = { id, name: "Фильм с поздним сбоем", year: 2024, type: "movie" };
+    const moviePending = deferred();
+    const commentsPending = deferred();
+
+    mockApi(`GET /api/v1/movies/${id}`, () => moviePending.promise);
+    mockApi(`GET /api/v1/movies/${id}/comments`, () => commentsPending.promise);
+    mockPlayer(id);
+
+    setRoute(`#/movie/${id}`);
+    await flush(10);
+
+    moviePending.resolve(json(200, { data: movie }));
+    await flush(20);
+
+    assert.ok(mainContent().querySelector(".skeleton.h-440"));
+    assert.equal(mainContent().querySelector(".detail-hero"), null);
+
+    commentsPending.resolve(
+        json(500, { error: { message: "Комментарии недоступны." } })
+    );
+
+    const hero = await waitFor(() => mainContent().querySelector(".detail-hero"));
+    const commentsSection = await waitFor(() =>
+        mainContent().querySelector("#comments-section")
+    );
+
+    assert.equal(hero.querySelector("h1").textContent, movie.name);
+    assert.equal(mainContent().querySelector(".error-state"), null);
+    assert.equal(
+        commentsSection.querySelector("#comment-count").textContent,
+        "0 комментариев"
+    );
+    assert.equal(
+        commentsSection.querySelector("#comments-list .empty").textContent,
+        "Пока нет комментариев. Начните разговор."
+    );
+});
+
+test("a late movie success cannot replace the active route DOM", async () => {
+    const staleId = 910021;
+    const activeId = 910022;
+    const staleMovie = { id: staleId, name: "Устаревший фильм", type: "movie" };
+    const activeMovie = { id: activeId, name: "Активный фильм", type: "movie" };
+    const stalePending = deferred();
+
+    mockApi(`GET /api/v1/movies/${staleId}`, () => stalePending.promise);
+    mockApi(`GET /api/v1/movies/${staleId}/comments`, () =>
+        json(200, { data: [] })
+    );
+    mockApi(`GET /api/v1/movies/${activeId}`, () =>
+        json(200, { data: activeMovie })
+    );
+    mockApi(`GET /api/v1/movies/${activeId}/comments`, () =>
+        json(200, { data: [] })
+    );
+
+    setRoute(`#/movie/${staleId}`);
+    await flush(10);
+
+    const staleArticle = mainContent().querySelector("article.detail");
+
+    assert.ok(staleArticle);
+
+    setRoute(`#/movie/${activeId}`);
+
+    await waitFor(
+        () =>
+            mainContent().querySelector(".detail-hero h1")?.textContent ===
+            activeMovie.name
+    );
+
+    const activeArticle = mainContent().querySelector("article.detail");
+
+    stalePending.resolve(json(200, { data: staleMovie }));
+    await flush(20);
+
+    assert.equal(mainContent().querySelector("article.detail"), activeArticle);
+    assert.equal(
+        mainContent().querySelector(".detail-hero h1").textContent,
+        activeMovie.name
+    );
+    assert.equal(mainContent().textContent.includes(staleMovie.name), false);
+    assert.equal(staleArticle.isConnected, false);
+    assert.ok(
+        staleArticle.querySelector(".skeleton.h-440"),
+        "a stale success must not clear the stale loading page"
+    );
+    assert.equal(staleArticle.querySelector(".detail-hero"), null);
+});
+
+test("a late movie failure only mutates the stale detached page and keeps the active DOM", async () => {
+    const staleId = 910023;
+    const activeId = 910024;
+    const activeMovie = { id: activeId, name: "Активная страница", type: "movie" };
+    const stalePending = deferred();
+
+    mockApi(`GET /api/v1/movies/${staleId}`, () => stalePending.promise);
+    mockApi(`GET /api/v1/movies/${staleId}/comments`, () =>
+        json(200, { data: [] })
+    );
+    mockApi(`GET /api/v1/movies/${activeId}`, () =>
+        json(200, { data: activeMovie })
+    );
+    mockApi(`GET /api/v1/movies/${activeId}/comments`, () =>
+        json(200, { data: [] })
+    );
+    mockPlayer(staleId);
+    mockPlayer(activeId);
+
+    setRoute(`#/movie/${staleId}`);
+    await flush(10);
+
+    const staleArticle = mainContent().querySelector("article.detail");
+
+    assert.ok(staleArticle);
+
+    setRoute(`#/movie/${activeId}`);
+
+    await waitFor(
+        () =>
+            mainContent().querySelector(".detail-hero h1")?.textContent ===
+            activeMovie.name
+    );
+
+    const activeArticle = mainContent().querySelector("article.detail");
+
+    stalePending.resolve(
+        json(500, { error: { message: "Старый фильм недоступен." } })
+    );
+    await flush(20);
+
+    assert.equal(mainContent().querySelector("article.detail"), activeArticle);
+    assert.equal(
+        mainContent().querySelector(".detail-hero h1").textContent,
+        activeMovie.name
+    );
+    assert.equal(mainContent().querySelector(".error-state"), null);
+    assert.equal(staleArticle.isConnected, false);
+    assert.equal(
+        staleArticle.querySelector(".error-state").textContent,
+        "Старый фильм недоступен."
+    );
+    assert.equal(
+        [...staleArticle.querySelectorAll("button")].some(
+            (item) => item.textContent === "Попробовать снова"
+        ),
+        true
+    );
+});
+
+test("a late movie failure after leaving the movie route only mutates the detached page", async () => {
+    const staleId = 910030;
+    const stalePending = deferred();
+
+    mockApi(`GET /api/v1/movies/${staleId}`, () => stalePending.promise);
+    mockApi(`GET /api/v1/movies/${staleId}/comments`, () =>
+        json(200, { data: [] })
+    );
+
+    setRoute(`#/movie/${staleId}`);
+    await flush(10);
+
+    const staleArticle = mainContent().querySelector("article.detail");
+
+    assert.ok(staleArticle);
+
+    setRoute("#/");
+
+    const catalogTitle = await waitFor(() =>
+        mainContent().querySelector("#catalog-title")
+    );
+
+    assert.equal(mainContent().querySelector("article.detail"), null);
+
+    stalePending.resolve(
+        json(500, { error: { message: "Старый маршрут недоступен." } })
+    );
+    await flush(20);
+
+    assert.equal(mainContent().querySelector("#catalog-title"), catalogTitle);
+    assert.equal(mainContent().querySelector("article.detail"), null);
+    assert.equal(staleArticle.isConnected, false);
+    assert.equal(
+        staleArticle.querySelector(".error-state").textContent,
+        "Старый маршрут недоступен."
+    );
+    assert.equal(
+        [...staleArticle.querySelectorAll("button")].some(
+            (item) => item.textContent === "Попробовать снова"
+        ),
+        true
+    );
+});
+
+test("movie route failure shows the API text and retry requests the same movie and comments again", async () => {
+    const id = 910025;
+    const movie = { id, name: "Фильм после повтора", year: 2024, type: "movie" };
+    const retryPending = deferred();
+    let movieAttempts = 0;
+
+    mockApi(`GET /api/v1/movies/${id}`, () => {
+        movieAttempts += 1;
+
+        return movieAttempts === 1
+            ? json(500, { error: { message: "Фильм временно недоступен." } })
+            : retryPending.promise;
+    });
+    mockApi(`GET /api/v1/movies/${id}/comments`, () => json(200, { data: [] }));
+    mockPlayer(id);
+
+    setRoute(`#/movie/${id}`);
+
+    const errorState = await waitFor(() =>
+        mainContent().querySelector(".error-state")
+    );
+
+    const movieCalls = () =>
+        calls.filter(({ key }) => key === `GET /api/v1/movies/${id}`);
+    const commentsCalls = () =>
+        calls.filter(({ key }) => key === `GET /api/v1/movies/${id}/comments`);
+
+    assert.equal(errorState.textContent, "Фильм временно недоступен.");
+    assert.equal(
+        mainContent().querySelector("article.detail .back-link").textContent,
+        "← Вернуться к каталогу"
+    );
+    assert.equal(movieCalls().length, 1);
+    assert.equal(commentsCalls().length, 1);
+    assert.equal(movieCalls()[0].url.pathname, `/api/v1/movies/${id}`);
+    assert.equal(movieCalls()[0].url.search, "");
+    assert.equal(
+        commentsCalls()[0].url.search,
+        "?page=1&limit=50"
+    );
+
+    const retry = [...mainContent().querySelectorAll("button")].find(
+        (item) => item.textContent === "Попробовать снова"
+    );
+
+    assert.ok(retry);
+    retry.click();
+
+    assert.ok(mainContent().querySelector(".skeleton.h-440"));
+    assert.equal(mainContent().querySelector(".error-state"), null);
+
+    await waitFor(
+        () => movieCalls().length === 2 && commentsCalls().length === 2
+    );
+
+    assert.equal(movieAttempts, 2);
+    assert.equal(movieCalls()[1].url.pathname, `/api/v1/movies/${id}`);
+    assert.equal(movieCalls()[1].url.search, "");
+    assert.equal(movieCalls()[1].init.method, "GET");
+    assert.equal(
+        commentsCalls()[1].url.pathname,
+        `/api/v1/movies/${id}/comments`
+    );
+    assert.equal(commentsCalls()[1].url.search, "?page=1&limit=50");
+
+    retryPending.resolve(json(200, { data: movie }));
+
+    await waitFor(
+        () =>
+            mainContent().querySelector(".detail-hero h1")?.textContent ===
+            movie.name
+    );
+
+    assert.equal(mainContent().querySelector(".error-state"), null);
+});
+
+test("movie route keeps a signed-in session on public 401 movie and comments responses", async () => {
+    const id = 910026;
+
+    app.state.user = { id: 7, display_name: "Анна", avatar_url: "" };
+    mockApi(`GET /api/v1/movies/${id}`, () =>
+        json(401, { error: { message: "Требуется вход." } })
+    );
+    mockApi(`GET /api/v1/movies/${id}/comments`, () =>
+        json(401, { error: { message: "Комментарии недоступны." } })
+    );
+
+    setRoute(`#/movie/${id}`);
+
+    const errorState = await waitFor(() =>
+        mainContent().querySelector(".error-state")
+    );
+
+    assert.equal(errorState.textContent, "Требуется вход.");
+    assert.equal(app.state.user?.id, 7);
+    assert.equal(app.isSignedIn(), true);
+    assert.equal(
+        calls.some(({ key }) => key === "POST /api/v1/auth/logout"),
+        false,
+        "public movie/comments 401 responses must not trigger the global logout request"
+    );
+    assert.equal(
+        calls.filter(({ key }) => key === `GET /api/v1/movies/${id}`).length,
+        1
+    );
+    assert.equal(
+        calls.filter(({ key }) => key === `GET /api/v1/movies/${id}/comments`)
+            .length,
+        1
+    );
 });
 
 test("movie-detail.js is loaded and packaged exactly once before app.js in every asset list", () => {

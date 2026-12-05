@@ -1786,8 +1786,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         catalogCards: "catalog-cards.js",
         movieDetail: "movie-detail.js",
         socialState: "social-state.js",
+        moviePage: "movie-page.js",
     };
     const featureOrder = Object.values(featureFiles);
+    assert.equal(
+        Object.keys(featureFiles).filter((name) => name === "moviePage").length,
+        1,
+        "the shared feature inventory must list moviePage exactly once"
+    );
+    assert.ok(
+        featureOrder.indexOf("movie-page.js") >
+            featureOrder.indexOf("social-state.js"),
+        "moviePage must follow socialState in the shared feature inventory"
+    );
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
     const browserScriptTags = [...html.matchAll(/<script\b([^>]*)><\/script>/g)]
         .map((match) => match[1]);
@@ -1899,6 +1910,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         browserScripts.indexOf("social-state.js") < appIndex,
         "social-state.js must load before app.js"
+    );
+    assert.equal(
+        browserScripts.filter((src) => src === "movie-page.js").length,
+        1,
+        "index.html must reference movie-page.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("movie-page.js") > browserScripts.indexOf("social-state.js"),
+        "movie-page.js must load after social-state.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("movie-page.js") < appIndex,
+        "movie-page.js must load before app.js"
     );
 
     assert.deepEqual(
@@ -2024,6 +2048,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         harnessRequires.indexOf("social-state.js") < harnessAppIndex,
         "social-state.js must be required before app.js"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "movie-page.js").length,
+        1,
+        "tests/setup.js must require movie-page.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("movie-page.js") > harnessRequires.indexOf("social-state.js"),
+        "movie-page.js must be required after social-state.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("movie-page.js") < harnessAppIndex,
+        "movie-page.js must be required before app.js"
     );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(

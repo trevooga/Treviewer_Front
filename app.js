@@ -189,8 +189,8 @@ function isSignedIn() {
 // ---------- События и модули ----------
 // profile.js, messenger.js, auth.js, comments.js, player.js, account-tabs.js,
 // account-shell.js, genre-collections.js, catalog-controls.js, catalog-page.js,
-// catalog-search.js, catalog-cards.js и movie-detail.js регистрируются в
-// window.TREVIEWER_FEATURES до app.js; core собирается в initFeatures.
+// catalog-search.js, catalog-cards.js, movie-detail.js, social-state.js и movie-page.js
+// регистрируются в window.TREVIEWER_FEATURES до app.js; core собирается в initFeatures.
 
 const listeners = new Map();
 const ext = {};
@@ -1208,146 +1208,10 @@ async function checkHealth() {
     }
 }
 
+// Маршрут, сессия и общие primitive'ы остаются здесь. Загрузка и композиция
+// страницы фильма живут в movie-page.js; сохраняется прежний async-контракт.
 async function renderMovie(id) {
-    const page =
-        node("article", {
-            className:
-                "detail",
-        });
-
-    page.append(
-        node("a", {
-            className:
-                "back-link",
-
-            href: "#/",
-
-            text:
-                "← Вернуться к каталогу",
-        }),
-
-        node("div", {
-            className:
-                "skeleton h-440",
-        })
-    );
-
-    setMain(page);
-
-    try {
-        const [
-            movie,
-            comments,
-        ] =
-            await Promise.all([
-                api(
-                    `/api/v1/movies/${id}`,
-                    {
-                        auth: false,
-                    }
-                ),
-
-                api(
-                    `/api/v1/movies/${id}/comments?page=1&limit=50`,
-                    {
-                        auth: false,
-                    }
-                ).catch(
-                    () => []
-                ),
-            ]);
-
-        if (
-            currentRoute().kind !==
-                "movie" ||
-            currentRoute().id !== id
-        ) {
-            return;
-        }
-
-        clear(page);
-
-        page.append(
-            node("a", {
-                className:
-                    "back-link",
-
-                href: "#/",
-
-                text:
-                    "← Вернуться к каталогу",
-            }),
-
-            createDetailHero(
-                movie
-            ),
-
-            ext.player.render(
-                movie
-            ),
-
-            createPeople(
-                movie
-            ),
-
-            ext.profile
-                ? ext.profile.createReviewSection(movie, id)
-                : createMarkSection(movie),
-
-            ext.profile?.createTagSection(movie),
-
-            ext.comments.render(
-                id,
-                Array.isArray(
-                    comments
-                )
-                    ? comments
-                    : []
-            )
-        );
-
-        if (currentRoute().watch) {
-            const playerHeading = $(".player-section h2", page);
-            playerHeading.tabIndex = -1;
-            playerHeading.focus({ preventScroll: true });
-            playerHeading.scrollIntoView({ block: "start" });
-        }
-        if (isSignedIn()) {
-            refreshSocialState();
-        }
-    } catch (error) {
-        clear(page);
-
-        page.append(
-            node("a", {
-                className:
-                    "back-link",
-
-                href: "#/",
-
-                text:
-                    "← Вернуться к каталогу",
-            }),
-
-            node("div", {
-                className:
-                    "error-state",
-
-                text:
-                    readApiError(
-                        error,
-                        "Не удалось открыть фильм."
-                    ),
-            }),
-
-            button(
-                "Попробовать снова",
-                "primary",
-                () =>
-                    renderMovie(id)
-            )
-        );
-    }
+    return ext.moviePage.render(id);
 }
 
 function createDetailHero(movie) {
@@ -1779,6 +1643,11 @@ function initFeatures() {
     const core = Object.freeze({
         CONFIG, MAX_QUERY_LENGTH, CATALOG_PAGE_SIZES, state, document, api, ApiError,
         node, button, clear, $, setMain,
+        createDetailHero, createPeople, createMarkSection, createPlayerSection,
+        createReviewSection: (movie, id) => ext.profile?.createReviewSection(movie, id),
+        createTagSection: (movie) => ext.profile?.createTagSection(movie),
+        hasProfile: () => Boolean(ext.profile),
+        renderComments: (id, comments) => ext.comments.render(id, comments),
         showToast, readApiError, openModal, closeModal, createModalHeader,
         openConfirmModal, requireAuth, isSignedIn, cleanText, cleanSearchInput,
         utf8Length, isPositiveID,
@@ -1850,6 +1719,7 @@ if (typeof module === "object" && module.exports) {
         titleForRoute,
         readApiError,
         fetchMovies,
+        renderMovie,
         createPlayerSection,
         createDetailHero,
         createPeople,
