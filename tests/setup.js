@@ -79,12 +79,13 @@ Object.assign(globalThis, {
 resetApi();
 
 // Keep this sequence identical to the <script> order in index.html. In
-// particular, auth.js, comments.js, player.js, account-tabs.js, and
-// account-shell.js must register their features before app.js runs
-// initFeatures(), so the real #auth-button -> openAuthModal -> ext.auth.open
-// path sees ext.auth, renderMovie sees ext.comments, the movie page sees
-// ext.player, the app/profile tab callbacks see ext.accountTabs, and the
-// account route/tab dispatch sees ext.accountShell.
+// particular, auth.js, comments.js, player.js, account-tabs.js,
+// account-shell.js, and genre-collections.js must register their features
+// before app.js runs initFeatures(), so the real #auth-button -> openAuthModal
+// -> ext.auth.open path sees ext.auth, renderMovie sees ext.comments, the
+// movie page sees ext.player, the app/profile tab callbacks see
+// ext.accountTabs, the account route/tab dispatch sees ext.accountShell, and
+// the collection routes delegate to ext.genreCollections.
 require(path.join(ROOT, "config.js"));
 globalThis.TreviewerCrypto = require(path.join(ROOT, "crypto.js"));
 require(path.join(ROOT, "profile.js"));
@@ -94,6 +95,7 @@ require(path.join(ROOT, "comments.js"));
 require(path.join(ROOT, "player.js"));
 require(path.join(ROOT, "account-tabs.js"));
 require(path.join(ROOT, "account-shell.js"));
+require(path.join(ROOT, "genre-collections.js"));
 const app = require(path.join(ROOT, "app.js"));
 
 /** Ждёт, пока завершатся промисы и таймеры нулевой длительности. */

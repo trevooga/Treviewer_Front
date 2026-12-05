@@ -1774,6 +1774,7 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         messenger: "messenger.js",
         accountTabs: "account-tabs.js",
         accountShell: "account-shell.js",
+        genreCollections: "genre-collections.js",
     };
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
     const browserScriptTags = [...html.matchAll(/<script\b([^>]*)><\/script>/g)]
@@ -1817,6 +1818,10 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         browserScripts.indexOf("account-shell.js") < appIndex,
         "account-shell.js must load before app.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("genre-collections.js") > browserScripts.indexOf("account-shell.js"),
+        "genre-collections.js must load after account-shell.js"
     );
 
     assert.deepEqual(
@@ -1868,6 +1873,10 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         harnessRequires.indexOf("account-shell.js") < harnessAppIndex,
         "account-shell.js must be required before app.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("genre-collections.js") > harnessRequires.indexOf("account-shell.js"),
+        "genre-collections.js must be required after account-shell.js"
     );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(

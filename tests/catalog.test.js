@@ -2,7 +2,11 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { app, document, window, calls, json, mockApi, resetApi, flush, waitFor } = require("./setup");
+
+const ROOT = path.join(__dirname, "..");
 
 function film(id, extra = {}) {
     return {
@@ -747,4 +751,720 @@ test("collection results keep provider order and are capped at 100 unique films"
     assert.equal(new Set(movies.map((movie) => movie.id)).size, 100);
     assert.deepEqual(movies.slice(0, 4).map((movie) => movie.id), [1, 2, 3, 4]);
     assert.equal(movies[movies.length - 1].id, 100);
+});
+
+test("collection normalization accepts docs, movies, items and bare arrays while dropping invalid ids", () => {
+    const entries = [
+        film(1),
+        { id: 0, name: "Нулевой" },
+        { id: "2", name: "Строковый" },
+        film(1),
+        film(3),
+    ];
+
+    for (const result of [
+        { docs: entries },
+        { movies: entries },
+        { items: entries },
+        entries,
+    ]) {
+        assert.deepEqual(
+            app.normalizeCollectionMovies(result).map((movie) => Number(movie.id)),
+            [1, 2, 3]
+        );
+    }
+
+    assert.deepEqual(app.normalizeCollectionMovies(null), []);
+    assert.deepEqual(app.normalizeCollectionMovies({ docs: "not-an-array" }), []);
+});
+
+test("the collections index is local and the detail request pins the public GET contract", async () => {
+    resetApi();
+    await openCollections();
+
+    assert.equal(calls.length, 0, "opening the collections index must not request the API");
+
+    let request;
+    mockApi("GET /api/v1/movies/collections", ({ url, init }) => {
+        request = { url, init };
+        return collectionResponse([film(4101, { year: 2001 })]);
+    });
+
+    await openHash(app.collectionHash("реальное ТВ"));
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/4101']"));
+
+    assert.ok(request, "the genre detail did not request the collection endpoint");
+    assert.equal(request.init.method, "GET");
+    assert.equal(request.url.pathname, "/api/v1/movies/collections");
+    assert.equal(request.url.search, `?genre=${encodeURIComponent("реальное ТВ")}`);
+    assert.deepEqual([...request.url.searchParams.keys()], ["genre"]);
+    assert.equal(request.init.credentials, "same-origin");
+    assert.equal(request.init.headers.get("Accept"), "application/json");
+    assert.equal(request.init.headers.get("X-Requested-With"), "treviewer");
+    assert.equal(request.init.headers.has("Authorization"), false);
+    assert.ok(request.init.signal, "the collection request must carry an abort signal");
+    assert.equal(request.init.signal.aborted, false);
+    assert.equal(collectionRequests().length, 1);
+    assert.equal(searchRequests().length, 0);
+    assert.equal(document.title, "Подборка «реальное ТВ» — treviewer");
+    assert.equal(document.querySelector("#movie-grid").dataset.genre, "реальное ТВ");
+});
+
+test("a collection 401 is a public failure and does not sign out the signed-in session", async () => {
+    resetApi();
+    await openCollections();
+
+    const previousUser = app.state.user;
+    app.state.user = { id: 700001, display_name: "Тест", avatar_url: "" };
+
+    try {
+        mockApi("GET /api/v1/movies/collections", () =>
+            json(401, { error: { message: "Сессия закончилась. Войдите снова." } })
+        );
+
+        genreButton("драма").click();
+
+        const error = await waitFor(() => document.querySelector("#movie-grid .error-state"));
+
+        assert.match(error.textContent, /Сессия закончилась/);
+        assert.equal(app.state.user?.id, 700001);
+        assert.equal(
+            calls.some(({ key }) => key === "POST /api/v1/auth/logout"),
+            false,
+            "a collection request must not trigger the global 401 logout"
+        );
+        assert.equal(collectionRequests().length, 1);
+        assert.equal(searchRequests().length, 0);
+    } finally {
+        app.state.user = previousUser;
+    }
+});
+
+test("collection rendering preserves provider order, caps at 100 and adds no pagination", async () => {
+    resetApi();
+    await openCollections();
+
+    const docs = Array.from({ length: 105 }, (_, index) => film(5000 + index, { year: 2000 }));
+    docs.splice(3, 0, film(5000));
+
+    mockApi("GET /api/v1/movies/collections", () =>
+        collectionResponse(docs, { total: 200, page: 2, total_pages: 3 })
+    );
+
+    genreButton("драма").click();
+
+    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 100);
+
+    const cards = [...document.querySelectorAll("#movie-grid .movie-card")];
+
+    assert.equal(cards.length, 100);
+    assert.deepEqual(
+        cards.slice(0, 4).map((card) => card.getAttribute("href")),
+        ["#/movie/5000", "#/movie/5001", "#/movie/5002", "#/movie/5003"]
+    );
+    assert.equal(cards[cards.length - 1].getAttribute("href"), "#/movie/5099");
+    assert.equal(document.querySelector("#pagination"), null);
+    assert.equal(document.querySelector("#result-count").textContent, "100 фильмов");
+});
+
+test("re-entering a genre fetches fresh results instead of reusing a cached collection", async () => {
+    resetApi();
+    await openCollections();
+
+    let attempt = 0;
+    mockApi("GET /api/v1/movies/collections", () => {
+        attempt += 1;
+        return collectionResponse([film(4400 + attempt, { year: 2000 })]);
+    });
+
+    const genre = "драма";
+    await openHash(app.collectionHash(genre));
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/4401']"));
+
+    await openCollections();
+    await openHash(app.collectionHash(genre));
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/4402']"));
+
+    assert.equal(attempt, 2);
+    assert.equal(collectionRequests().length, 2);
+    assert.equal(document.querySelector("#movie-grid .movie-card[href='#/movie/4401']"), null);
+});
+
+test("late collection success cannot replace an account page reached after leaving the grid", async () => {
+    resetApi();
+    await openCollections();
+
+    let finish;
+    let signal;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    mockApi("GET /api/v1/movies/collections", ({ init }) => {
+        signal = init.signal;
+        return pending;
+    });
+
+    genreButton("драма").click();
+    await waitFor(() => signal && document.querySelector("#movie-grid[data-genre='драма']"));
+
+    await openHash("#/profile");
+    await waitFor(() => app.currentRoute().kind === "profile" && document.querySelector(".account"));
+
+    assert.equal(signal.aborted, true, "leaving the collection route must abort its request");
+
+    finish(collectionResponse([film(4501, { year: 2000 })]));
+    await flush(20);
+
+    assert.equal(app.currentRoute().kind, "profile");
+    assert.ok(document.querySelector(".account"));
+    assert.equal(document.querySelector(".collection-page"), null);
+    assert.equal(document.querySelector("#movie-grid"), null);
+    assert.equal(document.querySelectorAll(".movie-card").length, 0);
+});
+
+test("late collection failure cannot replace the catalog after leaving the collections route", async () => {
+    resetApi();
+    await openCollections();
+
+    let reject;
+    let signal;
+    const pending = new Promise((resolve, rejectFn) => { reject = rejectFn; });
+    mockApi("GET /api/v1/movies/collections", ({ init }) => {
+        signal = init.signal;
+        return pending;
+    });
+
+    genreButton("комедия").click();
+    await waitFor(() => signal && document.querySelector("#movie-grid[data-genre='комедия']"));
+
+    await openHash("#/");
+    await waitFor(() => (
+        app.currentRoute().kind === "catalog" &&
+        document.querySelector("#movie-grid") &&
+        !document.querySelector(".collection-page")
+    ));
+
+    assert.equal(signal.aborted, true, "leaving the collections route must abort its request");
+
+    reject(new Error("сеть недоступна"));
+    await flush(20);
+
+    assert.equal(app.currentRoute().kind, "catalog");
+    assert.equal(document.querySelector(".collection-page"), null);
+    assert.equal(document.querySelector("#movie-grid .error-state"), null);
+    assert.equal(document.querySelector("#movie-grid").dataset.genre, undefined);
+});
+
+test("a late failure for an abandoned genre cannot replace the newer collection state", async () => {
+    resetApi();
+    await openCollections();
+
+    const pending = new Map();
+    mockApi("GET /api/v1/movies/collections", ({ url }) => new Promise((resolve, reject) => {
+        pending.set(url.searchParams.get("genre"), { resolve, reject });
+    }));
+
+    genreButton("драма").click();
+    await waitFor(() => pending.has("драма") && document.querySelector("#movie-grid[data-genre='драма']"));
+
+    await openHash(app.collectionHash("боевик"));
+    await waitFor(() => pending.has("боевик") && document.querySelector("#movie-grid[data-genre='боевик']"));
+
+    pending.get("драма").reject(new Error("старый сбой"));
+    await flush(20);
+
+    assert.equal(app.currentRoute().genre, "боевик");
+    assert.equal(document.querySelector("#movie-grid").dataset.genre, "боевик");
+    assert.equal(document.querySelector("#movie-grid .error-state"), null);
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 0);
+
+    pending.get("боевик").resolve(collectionResponse([film(4601, { year: 2001 })]));
+    await waitFor(() => document.querySelector("#movie-grid .movie-card[href='#/movie/4601']"));
+    assert.equal(document.querySelectorAll("#movie-grid .movie-card").length, 1);
+});
+
+test("collection movie cards link and navigate to the movie route", async () => {
+    resetApi();
+    mockApi("GET /api/v1/movies/collections", () =>
+        collectionResponse([film(4701, { year: 2005 })])
+    );
+    mockApi("GET /api/v1/movies/4701", () => json(200, { data: film(4701, { year: 2005 }) }));
+    mockApi("GET /api/v1/movies/4701/comments", () => json(200, { data: [] }));
+    mockApi("GET /api/v1/movies/4701/player", () =>
+        json(200, { data: { player_url: "https://kinodivbox.github.io/iframe?id=4701" } })
+    );
+
+    await openHash(app.collectionHash("драма"));
+    const card = await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/4701']")
+    );
+
+    assert.equal(card.getAttribute("aria-expanded"), null);
+    card.click();
+
+    await waitFor(() => (
+        window.location.hash === "#/movie/4701" &&
+        app.currentRoute().kind === "movie"
+    ));
+
+    assert.equal(app.currentRoute().id, 4701);
+    assert.equal(document.title, "Фильм — treviewer");
+    await waitFor(() => document.querySelector(".player-section"));
+});
+
+/* ---------- Маршруты, навигация и границы фичи подборок ---------- */
+
+function readProjectFile(relativePath) {
+    return fs.readFileSync(path.join(ROOT, relativePath), "utf8");
+}
+
+function countToken(tokens, token) {
+    return tokens.filter((item) => item === token).length;
+}
+
+function htmlScriptEntries(source) {
+    return [...source.matchAll(/<script\b([^>]*)>\s*<\/script>/gi)].map(
+        (match) => {
+            const attrs = match[1];
+            const src = /\bsrc\s*=\s*"([^"]+)"/i.exec(attrs);
+
+            return { src: src ? src[1] : "", attrs };
+        }
+    );
+}
+
+function testLoaderEntries(source) {
+    return [
+        ...source.matchAll(
+            /require\(\s*path\.join\(\s*ROOT\s*,\s*"([^"]+\.js)"\s*\)\s*\)/g
+        ),
+    ].map((match) => match[1]);
+}
+
+function nodeCheckTargets(command) {
+    const tokens = command.split(/\s+/);
+
+    return tokens
+        .map((token, index) => (token === "--check" ? tokens[index + 1] : null))
+        .filter(Boolean);
+}
+
+function coverageIncludes(command) {
+    return command
+        .split(/\s+/)
+        .filter((token) => token.startsWith("--test-coverage-include="))
+        .map((token) => token.slice("--test-coverage-include=".length));
+}
+
+function dockerCopyInstructions(source) {
+    const instructions = [];
+    let current = "";
+
+    for (const line of source.split(/\r?\n/)) {
+        const trimmed = line.trim();
+
+        if (!current && !/^COPY\b/i.test(trimmed)) {
+            continue;
+        }
+
+        current = current ? `${current} ${trimmed}` : trimmed;
+
+        if (current.endsWith("\\")) {
+            current = current.slice(0, -1).trimEnd();
+            continue;
+        }
+
+        instructions.push(current);
+        current = "";
+    }
+
+    if (current) {
+        instructions.push(current);
+    }
+
+    return instructions;
+}
+
+function dockerStaticSources(source) {
+    return dockerCopyInstructions(source)
+        .map((instruction) => {
+            const tokens = instruction.split(/\s+/);
+            const destination = tokens.at(-1);
+            const sources = tokens
+                .slice(1, -1)
+                .filter((token) => !token.startsWith("--"));
+
+            return { destination, sources };
+        })
+        .filter(({ destination }) =>
+            /^\/usr\/share\/nginx\/html\/?$/.test(destination)
+        )
+        .flatMap(({ sources }) => sources);
+}
+
+function releaseStaticArchives(source) {
+    const archives = [];
+
+    for (const line of source.split(/\r?\n/)) {
+        const tokens = line.trim().split(/\s+/);
+        const tarIndex = tokens.indexOf("tar");
+
+        if (tarIndex === -1 || tokens[tarIndex + 1] !== "-czf") {
+            continue;
+        }
+
+        const archive = tokens[tarIndex + 2] || "";
+
+        if (!archive.includes("static")) {
+            continue;
+        }
+
+        archives.push({
+            archive,
+            sources: tokens.slice(tarIndex + 3).filter(Boolean),
+        });
+    }
+
+    return archives;
+}
+
+async function openHash(hash) {
+    if (window.location.hash !== hash) {
+        window.location.hash = hash;
+    } else {
+        window.dispatchEvent(new window.Event("hashchange"));
+    }
+}
+
+test("genreCollections registers exactly once and app adapters expose its public contract", () => {
+    const feature = app.ext.genreCollections;
+
+    assert.ok(feature, "genreCollections feature is not registered in ext");
+    assert.equal(feature.name, "genreCollections");
+    assert.equal(typeof feature.matchRoute, "function");
+    assert.equal(typeof feature.titleForRoute, "function");
+    assert.equal(typeof feature.renderIndex, "function");
+    assert.equal(typeof feature.renderDetail, "function");
+    assert.equal(feature.renderIndex, feature.renderCollections);
+    assert.equal(feature.renderDetail, feature.renderCollection);
+    assert.equal(feature.limit, feature.COLLECTION_LIMIT);
+
+    assert.equal(app.COLLECTION_LIMIT, feature.COLLECTION_LIMIT);
+    assert.equal(app.COLLECTION_MIN_YEAR, feature.COLLECTION_MIN_YEAR);
+    assert.equal(app.COLLECTION_GENRES, feature.genres);
+    assert.equal(app.collectionHash("драма"), feature.collectionHash("драма"));
+    assert.equal(app.genreSlug("драма"), feature.genreSlug("драма"));
+    assert.equal(
+        app.buildCollectionParams("реальное ТВ"),
+        feature.buildCollectionParams("реальное ТВ")
+    );
+
+    const factories = globalThis.TREVIEWER_FEATURES.filter((factory) =>
+        /\bname:\s*["']genreCollections["']/.test(String(factory))
+    );
+
+    assert.equal(
+        factories.length,
+        1,
+        "genreCollections must register exactly once"
+    );
+});
+
+test("the collections index route owns its title, heading and hash", async () => {
+    resetApi();
+    await openCollections();
+
+    assert.equal(app.currentRoute().kind, "collections");
+    assert.equal(document.title, "Подборки — treviewer");
+    assert.equal(
+        document.querySelector("#collections-title").textContent,
+        "Подборки"
+    );
+    assert.equal(decodeURIComponent(window.location.hash), "#/collections");
+    assert.equal(collectionRequests().length, 0);
+    assert.equal(searchRequests().length, 0);
+});
+
+test("collection route aliases, slugs and encoded names render the genre without rewriting the hash", async () => {
+    resetApi();
+    mockApi("GET /api/v1/movies/collections", () =>
+        collectionResponse([film(2001, { year: 2000 })])
+    );
+
+    const cases = [
+        { hash: "#/collections/драма", genre: "драма" },
+        { hash: "#/collection/драма", genre: "драма" },
+        { hash: "#/collections?genre=драма", genre: "драма" },
+        { hash: "#/collections/драма/", genre: "драма" },
+        { hash: "#/collections/drama", genre: "драма" },
+        { hash: "#/collection/Drama/", genre: "драма" },
+        { hash: "#/collection/sci-fi", genre: "фантастика" },
+        {
+            hash: "#/collections/%D1%80%D0%B5%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5%20%D0%A2%D0%92",
+            genre: "реальное ТВ",
+        },
+    ];
+
+    for (const { hash, genre } of cases) {
+        await openHash(hash);
+
+        const heading = await waitFor(() => {
+            const candidate = document.querySelector("#collection-title");
+
+            return candidate?.textContent === `Подборка: ${genre}`
+                ? candidate
+                : null;
+        });
+
+        assert.equal(heading.textContent, `Подборка: ${genre}`);
+        assert.equal(app.currentRoute().kind, "collection");
+        assert.equal(app.currentRoute().genre, genre);
+        assert.equal(document.title, `Подборка «${genre}» — treviewer`);
+        assert.equal(
+            decodeURIComponent(window.location.hash),
+            decodeURIComponent(hash)
+        );
+        assert.equal(
+            document.querySelector("#movie-grid").dataset.genre,
+            genre
+        );
+    }
+});
+
+test("unknown genre slugs render a Russian error without a collection or search request", async () => {
+    resetApi();
+
+    await openHash("#/collections/not-a-genre");
+
+    const error = await waitFor(() =>
+        document.querySelector(".collection-page .error-state")
+    );
+
+    assert.match(error.textContent, /Жанр «not-a-genre» не найден/);
+    assert.equal(document.title, "Подборка «not-a-genre» — treviewer");
+    assert.equal(
+        document.querySelector("#collection-title").textContent,
+        "Подборка: not-a-genre"
+    );
+    assert.equal(app.currentRoute().kind, "collection");
+    assert.equal(app.currentRoute().genre, "not-a-genre");
+    assert.equal(collectionRequests().length, 0);
+    assert.equal(searchRequests().length, 0);
+});
+
+test("malformed percent-encoded collection names stay an unknown genre instead of crashing routing", () => {
+    const malformed = "#/collections/%E0%A4%A";
+
+    assert.deepEqual(app.ext.genreCollections.matchRoute(malformed), {
+        kind: "collection",
+        genre: "%E0%A4%A",
+    });
+    assert.equal(
+        app.ext.genreCollections.titleForRoute({
+            kind: "collection",
+            genre: "%E0%A4%A",
+        }),
+        "Подборка «%E0%A4%A» — treviewer"
+    );
+    assert.equal(app.ext.genreCollections.matchRoute("#/collection"), null);
+});
+
+test("collections queries without a genre fall back to the catalog without a collection request", async () => {
+    resetApi();
+
+    await openHash("#/collections?genre=");
+    await waitFor(
+        () =>
+            app.currentRoute().kind === "catalog" &&
+            document.title === "treviewer" &&
+            !document.querySelector(".collection-page") &&
+            document.querySelector("#movie-grid")
+    );
+
+    assert.equal(app.currentRoute().kind, "catalog");
+    assert.equal(document.title, "treviewer");
+    assert.equal(
+        decodeURIComponent(window.location.hash),
+        "#/collections?genre="
+    );
+    assert.equal(collectionRequests().length, 0);
+    assert.equal(
+        app.ext.genreCollections.matchRoute("#/collections?genre="),
+        null
+    );
+    assert.equal(
+        app.ext.genreCollections.matchRoute("#/collections?foo=bar"),
+        null
+    );
+});
+
+test("genre tiles navigate with encoded collection hashes and the back link returns to the grid", async () => {
+    resetApi();
+    await openCollections();
+
+    mockApi("GET /api/v1/movies/collections", () =>
+        collectionResponse([film(3001, { year: 2007 })])
+    );
+
+    const genre = "реальное ТВ";
+    const tile = genreButton(genre);
+
+    assert.ok(tile, "genre tile is missing");
+    tile.click();
+
+    await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/3001']")
+    );
+
+    assert.equal(window.location.hash, app.collectionHash(genre));
+    assert.equal(
+        decodeURIComponent(window.location.hash),
+        `#/collections/${genre}`
+    );
+    assert.equal(app.currentRoute().kind, "collection");
+    assert.equal(app.currentRoute().genre, genre);
+
+    const requestsBeforeBack = collectionRequests().length;
+    document.querySelector(".collection-back").click();
+
+    await waitFor(() => document.querySelector("#collections-grid"));
+    assert.equal(window.location.hash, "#/collections");
+    assert.equal(app.currentRoute().kind, "collections");
+    assert.equal(collectionRequests().length, requestsBeforeBack);
+});
+
+test("genre-collections.js is packaged and loaded exactly once after dependencies and before app.js", () => {
+    const featureScripts = [
+        "profile.js",
+        "messenger.js",
+        "auth.js",
+        "comments.js",
+        "player.js",
+        "account-tabs.js",
+        "account-shell.js",
+        "genre-collections.js",
+    ];
+
+    const scripts = htmlScriptEntries(readProjectFile("index.html")).filter(
+        ({ src }) => src
+    );
+    const scriptSources = scripts.map(({ src }) => src);
+    const genreIndex = scriptSources.indexOf("genre-collections.js");
+    const appIndex = scriptSources.indexOf("app.js");
+
+    assert.equal(countToken(scriptSources, "genre-collections.js"), 1);
+    assert.ok(
+        genreIndex > scriptSources.indexOf("account-shell.js"),
+        "genre-collections.js must load after account-shell.js in index.html"
+    );
+    assert.ok(
+        appIndex > genreIndex,
+        "genre-collections.js must load before app.js in index.html"
+    );
+    for (const script of scripts) {
+        assert.match(
+            script.attrs,
+            /\bdefer\b/i,
+            `${script.src} must stay deferred`
+        );
+    }
+    for (const name of featureScripts) {
+        assert.equal(
+            countToken(scriptSources, name),
+            1,
+            `${name} must load exactly once in index.html`
+        );
+        assert.ok(
+            scriptSources.indexOf(name) < appIndex,
+            `${name} must load before app.js in index.html`
+        );
+    }
+    for (let index = 1; index < featureScripts.length; index += 1) {
+        assert.ok(
+            scriptSources.indexOf(featureScripts[index - 1]) <
+                scriptSources.indexOf(featureScripts[index]),
+            `${featureScripts[index]} must load after ${featureScripts[index - 1]} in index.html`
+        );
+    }
+
+    const loaded = testLoaderEntries(readProjectFile("tests/setup.js"));
+    const loadedGenreIndex = loaded.indexOf("genre-collections.js");
+    const loadedAppIndex = loaded.indexOf("app.js");
+
+    assert.equal(countToken(loaded, "genre-collections.js"), 1);
+    assert.ok(
+        loadedGenreIndex > loaded.indexOf("account-shell.js"),
+        "genre-collections.js must load after account-shell.js in the test harness"
+    );
+    assert.ok(
+        loadedAppIndex > loadedGenreIndex,
+        "genre-collections.js must load before app.js in the test harness"
+    );
+    for (const name of featureScripts) {
+        assert.equal(
+            countToken(loaded, name),
+            1,
+            `${name} must load exactly once in the test harness`
+        );
+        assert.ok(
+            loaded.indexOf(name) < loadedAppIndex,
+            `${name} must load before app.js in the test harness`
+        );
+    }
+    for (let index = 1; index < featureScripts.length; index += 1) {
+        assert.ok(
+            loaded.indexOf(featureScripts[index - 1]) <
+                loaded.indexOf(featureScripts[index]),
+            `${featureScripts[index]} must load after ${featureScripts[index - 1]} in the test harness`
+        );
+    }
+
+    const scriptsPackage = JSON.parse(readProjectFile("package.json")).scripts;
+    const lintTargets = nodeCheckTargets(scriptsPackage.lint);
+    const coverageTargets = coverageIncludes(scriptsPackage.coverage);
+
+    assert.equal(countToken(lintTargets, "genre-collections.js"), 1);
+    assert.equal(countToken(coverageTargets, "genre-collections.js"), 1);
+
+    for (const name of featureScripts) {
+        assert.equal(
+            countToken(lintTargets, name),
+            1,
+            `${name} must appear exactly once in lint`
+        );
+        assert.equal(
+            countToken(coverageTargets, name),
+            1,
+            `${name} must appear exactly once in coverage`
+        );
+    }
+
+    const dockerSources = dockerStaticSources(readProjectFile("Dockerfile"));
+    const releaseArchives = releaseStaticArchives(
+        readProjectFile(".github/workflows/release.yml")
+    );
+
+    assert.equal(countToken(dockerSources, "genre-collections.js"), 1);
+    assert.ok(dockerSources.includes("app.js"));
+    assert.equal(
+        releaseArchives.length,
+        1,
+        "expected one static release archive command"
+    );
+    assert.equal(
+        countToken(releaseArchives[0].sources, "genre-collections.js"),
+        1
+    );
+    assert.ok(releaseArchives[0].sources.includes("app.js"));
+
+    for (const name of featureScripts) {
+        assert.equal(
+            countToken(dockerSources, name),
+            1,
+            `${name} must appear exactly once in the Docker static COPY list`
+        );
+        assert.equal(
+            countToken(releaseArchives[0].sources, name),
+            1,
+            `${name} must appear exactly once in the release static archive`
+        );
+    }
 });
