@@ -1362,241 +1362,28 @@ function createMarkSection(movie) {
     return ext.movieDetail.createMarkSection(movie);
 }
 
+// Избранное и оценки живут в social-state.js. В app.js остаются только
+// тонкие адаптеры: сессия, маршруты и общие primitives не переезжают.
 async function refreshSocialState() {
-    if (!isSignedIn()) {
-        return;
-    }
-
-    try {
-        const [
-            favorites,
-            marks,
-        ] =
-            await Promise.all([
-                api(
-                    "/api/v1/me/favorites?page=1&limit=50"
-                ),
-
-                api(
-                    "/api/v1/me/marks?page=1&limit=50"
-                ),
-            ]);
-
-        state.favorites =
-            new Set(
-                (
-                    Array.isArray(
-                        favorites
-                    )
-                        ? favorites
-                        : []
-                )
-                    .filter(
-                        isPositiveID
-                    )
-                    .map(Number)
-            );
-
-        state.marks =
-            new Map(
-                (
-                    Array.isArray(
-                        marks
-                    )
-                        ? marks
-                        : []
-                )
-                    .filter(
-                        (item) =>
-                            isPositiveID(
-                                item?.art_id
-                            ) &&
-                            Number(
-                                item?.mark
-                            ) >= 1 &&
-                            Number(
-                                item?.mark
-                            ) <= 10
-                    )
-                    .map(
-                        (item) => [
-                            Number(
-                                item.art_id
-                            ),
-                            Number(
-                                item.mark
-                            ),
-                        ]
-                    )
-            );
-
-        const route =
-            currentRoute();
-
-        if (
-            route.kind ===
-            "movie"
-        ) {
-            const note =
-                $("#mark-note");
-
-            if (note) {
-                note.textContent =
-                    state.marks.has(
-                        route.id
-                    )
-                        ? `Ваша оценка: ${state.marks.get(
-                              route.id
-                          )}`
-                        : "Выберите от 1 до 10";
-            }
-
-            document
-                .querySelectorAll(
-                    "#mark-picker button"
-                )
-                .forEach(
-                    (item) =>
-                        item.classList.toggle(
-                            "active",
-                            Number(
-                                item.textContent
-                            ) ===
-                                state.marks.get(
-                                    route.id
-                                )
-                        )
-                );
-        }
-    } catch (error) {
-        if (
-            error.status !== 401
-        ) {
-            console.warn(
-                "Cannot load social data",
-                error
-            );
-        }
-    }
+    return ext.socialState.refreshSocialState();
 }
 
 async function toggleFavorite(
     id,
     actions
 ) {
-    if (
-        !isPositiveID(id) ||
-        !requireAuth()
-    ) {
-        return;
-    }
-
-    const has =
-        state.favorites.has(id);
-
-    try {
-        await api(
-            `/api/v1/me/favorites/${id}`,
-            {
-                method:
-                    has
-                        ? "DELETE"
-                        : "PUT",
-            }
-        );
-
-        has
-            ? state.favorites.delete(id)
-            : state.favorites.add(id);
-
-        const control =
-            actions?.querySelector(".favorite-toggle");
-
-        if (control) {
-            control.textContent =
-                has
-                    ? "♡ В избранное"
-                    : "♥ В избранном";
-        }
-
-        showToast(
-            has
-                ? "Удалено из избранного."
-                : "Добавлено в избранное.",
-            "success"
-        );
-    } catch (error) {
-        showToast(
-            readApiError(error),
-            "error"
-        );
-    }
+    return ext.socialState.toggleFavorite(id, actions);
 }
 
 function isValidMark(id, mark) {
-    const inRange =
-        Number.isInteger(mark) && mark >= 1 && mark <= 10;
-
-    return isPositiveID(id) && inRange;
+    return ext.socialState.isValidMark(id, mark);
 }
 
 async function setMark(
     id,
     mark
 ) {
-    if (!isValidMark(id, mark) || !requireAuth()) {
-        return;
-    }
-
-    try {
-        await api(
-            `/api/v1/me/marks/${id}`,
-            {
-                method: "PUT",
-
-                body: {
-                    mark,
-                },
-            }
-        );
-
-        state.marks.set(
-            id,
-            mark
-        );
-
-        document
-            .querySelectorAll(
-                "#mark-picker button"
-            )
-            .forEach(
-                (item) =>
-                    item.classList.toggle(
-                        "active",
-                        Number(
-                            item.textContent
-                        ) === mark
-                    )
-            );
-
-        const note =
-            $("#mark-note");
-
-        if (note) {
-            note.textContent =
-                `Ваша оценка: ${mark}`;
-        }
-
-        showToast(
-            "Оценка сохранена.",
-            "success"
-        );
-    } catch (error) {
-        showToast(
-            readApiError(error),
-            "error"
-        );
-    }
+    return ext.socialState.setMark(id, mark);
 }
 
 function validateComment(text) {
@@ -1990,7 +1777,7 @@ function boot() {
 
 function initFeatures() {
     const core = Object.freeze({
-        CONFIG, MAX_QUERY_LENGTH, CATALOG_PAGE_SIZES, state, api, ApiError,
+        CONFIG, MAX_QUERY_LENGTH, CATALOG_PAGE_SIZES, state, document, api, ApiError,
         node, button, clear, $, setMain,
         showToast, readApiError, openModal, closeModal, createModalHeader,
         openConfirmModal, requireAuth, isSignedIn, cleanText, cleanSearchInput,
@@ -2067,6 +1854,10 @@ if (typeof module === "object" && module.exports) {
         createDetailHero,
         createPeople,
         createMarkSection,
+        refreshSocialState,
+        toggleFavorite,
+        isValidMark,
+        setMark,
         renderFavoritesTab,
         renderMarksTab,
         renderSearchResults,

@@ -1785,6 +1785,7 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         catalogSearch: "catalog-search.js",
         catalogCards: "catalog-cards.js",
         movieDetail: "movie-detail.js",
+        socialState: "social-state.js",
     };
     const featureOrder = Object.values(featureFiles);
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
@@ -1885,6 +1886,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         browserScripts.indexOf("movie-detail.js") < appIndex,
         "movie-detail.js must load before app.js"
+    );
+    assert.equal(
+        browserScripts.filter((src) => src === "social-state.js").length,
+        1,
+        "index.html must reference social-state.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("social-state.js") > browserScripts.indexOf("movie-detail.js"),
+        "social-state.js must load after movie-detail.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("social-state.js") < appIndex,
+        "social-state.js must load before app.js"
     );
 
     assert.deepEqual(
@@ -1997,6 +2011,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         harnessRequires.indexOf("movie-detail.js") < harnessAppIndex,
         "movie-detail.js must be required before app.js"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "social-state.js").length,
+        1,
+        "tests/setup.js must require social-state.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("social-state.js") > harnessRequires.indexOf("movie-detail.js"),
+        "social-state.js must be required after movie-detail.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("social-state.js") < harnessAppIndex,
+        "social-state.js must be required before app.js"
     );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(
