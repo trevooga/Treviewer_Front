@@ -1787,6 +1787,7 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         movieDetail: "movie-detail.js",
         socialState: "social-state.js",
         moviePage: "movie-page.js",
+        modalUI: "modal-ui.js",
     };
     const featureOrder = Object.values(featureFiles);
     assert.equal(
@@ -1798,6 +1799,16 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         featureOrder.indexOf("movie-page.js") >
             featureOrder.indexOf("social-state.js"),
         "moviePage must follow socialState in the shared feature inventory"
+    );
+    assert.equal(
+        Object.keys(featureFiles).filter((name) => name === "modalUI").length,
+        1,
+        "the shared feature inventory must list modalUI exactly once"
+    );
+    assert.ok(
+        featureOrder.indexOf("modal-ui.js") >
+            featureOrder.indexOf("movie-page.js"),
+        "modalUI must follow moviePage in the shared feature inventory"
     );
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
     const browserScriptTags = [...html.matchAll(/<script\b([^>]*)><\/script>/g)]
@@ -1923,6 +1934,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         browserScripts.indexOf("movie-page.js") < appIndex,
         "movie-page.js must load before app.js"
+    );
+    assert.equal(
+        browserScripts.filter((src) => src === "modal-ui.js").length,
+        1,
+        "index.html must reference modal-ui.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("modal-ui.js") > browserScripts.indexOf("movie-page.js"),
+        "modal-ui.js must load after movie-page.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("modal-ui.js") < appIndex,
+        "modal-ui.js must load before app.js"
     );
 
     assert.deepEqual(
@@ -2061,6 +2085,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         harnessRequires.indexOf("movie-page.js") < harnessAppIndex,
         "movie-page.js must be required before app.js"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "modal-ui.js").length,
+        1,
+        "tests/setup.js must require modal-ui.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("modal-ui.js") > harnessRequires.indexOf("movie-page.js"),
+        "modal-ui.js must be required after movie-page.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("modal-ui.js") < harnessAppIndex,
+        "modal-ui.js must be required before app.js"
     );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(

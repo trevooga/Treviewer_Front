@@ -89,8 +89,6 @@ const $ = (selector, root = document) =>
 const main = $("#main-content");
 const modalRoot = $("#modal-root");
 const toastRegion = $("#toast-region");
-let modalTrigger = null;
-let modalBackground = [];
 
 const state = {
     user: cachedUser(),
@@ -1259,189 +1257,28 @@ function createPlayerSection(movie) {
     return ext.player.render(movie);
 }
 
-function createModalHeader(
-    title
-) {
-    return node(
-        "div",
-        {
-            className:
-                "modal-header",
-        },
-        [
-            node("h2", {
-                id: "modal-title",
-                text: title,
-            }),
+// Модальные окна: заголовок, открытие/закрытие, inert-фон, фокус и
+// подтверждающий диалог живут в modal-ui.js. Здесь остаются тонкие адаптеры,
+// чтобы маршруты, auth/profile и клавиатурный обработчик не дублировали код.
 
-            node("button", {
-                type: "button",
-
-                className:
-                    "close-button",
-
-                text: "×",
-
-                attrs: {
-                    "aria-label":
-                        "Закрыть",
-                },
-
-                on: {
-                    click:
-                        closeModal,
-                },
-            }),
-        ]
-    );
+function createModalHeader(title) {
+    return ext.modalUI.createModalHeader(title);
 }
 
-function openModal(
-    content,
-    wide = false
-) {
-    if (!modalRoot.firstElementChild) {
-        modalTrigger = document.activeElement;
-        modalBackground = [...document.body.children].filter((element) =>
-            element !== modalRoot && element !== toastRegion && !element.inert
-        );
-        modalBackground.forEach((element) => { element.inert = true; });
-    }
-
-    clear(modalRoot);
-
-    const dialog =
-        node(
-            "section",
-            {
-                className:
-                    `modal ${
-                        wide
-                            ? "wide"
-                            : ""
-                    }`,
-
-                attrs: {
-                    role:
-                        "dialog",
-
-                    "aria-modal":
-                        "true",
-                    "aria-labelledby": "modal-title",
-                    tabindex: "-1",
-                },
-            },
-            content
-        );
-
-    modalRoot.append(
-        dialog
-    );
-
-    modalRoot.onclick =
-        (event) => {
-            if (
-                event.target ===
-                modalRoot
-            ) {
-                closeModal();
-            }
-        };
-
-    const initialFocus = dialog.querySelector("input:not([type='checkbox']), textarea")
-        || dialog.querySelector(".close-button")
-        || dialog;
-    initialFocus.focus({ preventScroll: true });
+function openModal(content, wide = false) {
+    return ext.modalUI.openModal(content, wide);
 }
 
 function closeModal() {
-    if (!modalRoot.firstElementChild) {
-        return;
-    }
-
-    clear(modalRoot);
-    modalRoot.onclick =
-        null;
-    modalBackground.forEach((element) => { element.inert = false; });
-    modalBackground = [];
-    if (modalTrigger?.isConnected) {
-        modalTrigger.focus({ preventScroll: true });
-    }
-    modalTrigger = null;
+    return ext.modalUI.closeModal();
 }
 
-function openConfirmModal({
-    title,
-    message,
-    confirmText,
-    danger = false,
-    onConfirm,
-}) {
-    const content =
-        node("div");
+function openConfirmModal(options) {
+    return ext.modalUI.openConfirmModal(options);
+}
 
-    const confirm =
-        button(
-            confirmText,
-
-            danger
-                ? "danger"
-                : "primary",
-
-            async () => {
-                confirm.disabled =
-                    true;
-
-                try {
-                    await onConfirm();
-
-                    closeModal();
-                } catch (error) {
-                    showToast(
-                        readApiError(
-                            error
-                        ),
-                        "error"
-                    );
-
-                    confirm.disabled =
-                        false;
-                }
-            }
-        );
-
-    content.append(
-        createModalHeader(
-            title
-        ),
-
-        node("p", {
-            className:
-                "muted",
-
-            text:
-                message,
-        }),
-
-        node(
-            "div",
-            {
-                className:
-                    "form-actions",
-            },
-            [
-                button(
-                    "Отмена",
-                    "subtle",
-                    closeModal
-                ),
-
-                confirm,
-            ]
-        )
-    );
-
-    openModal(content);
+function isOpen() {
+    return Boolean(ext.modalUI?.isOpen?.());
 }
 
 function openAuthModal(mode) {
@@ -1623,7 +1460,7 @@ function boot() {
             if (
                 event.key ===
                     "Escape" &&
-                modalRoot.childElementCount
+                isOpen()
             ) {
                 closeModal();
             } else if (event.key === "Escape" && $("#film-preview")) {
@@ -1642,14 +1479,14 @@ function boot() {
 function initFeatures() {
     const core = Object.freeze({
         CONFIG, MAX_QUERY_LENGTH, CATALOG_PAGE_SIZES, state, document, api, ApiError,
-        node, button, clear, $, setMain,
+        node, button, clear, $, setMain, modalRoot, toastRegion,
         createDetailHero, createPeople, createMarkSection, createPlayerSection,
         createReviewSection: (movie, id) => ext.profile?.createReviewSection(movie, id),
         createTagSection: (movie) => ext.profile?.createTagSection(movie),
         hasProfile: () => Boolean(ext.profile),
         renderComments: (id, comments) => ext.comments.render(id, comments),
         showToast, readApiError, openModal, closeModal, createModalHeader,
-        openConfirmModal, requireAuth, isSignedIn, cleanText, cleanSearchInput,
+        openConfirmModal, isOpen, requireAuth, isSignedIn, cleanText, cleanSearchInput,
         utf8Length, isPositiveID,
         validHttpUrl, setSession, refreshSocialState, openAuthModal,
         storeUserCache, renderHeader, signOut,
@@ -1752,6 +1589,11 @@ if (typeof module === "object" && module.exports) {
         genreSlug,
         validateComment,
         validateSearchFilters,
+        createModalHeader,
+        openModal,
+        closeModal,
+        openConfirmModal,
+        isOpen,
         formatNumber,
         pluralFilms,
         readableType,

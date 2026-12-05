@@ -122,7 +122,7 @@ function releaseStaticArchives(source) {
 }
 
 
-test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search.js, catalog-cards.js, movie-detail.js, social-state.js and movie-page.js are packaged and loaded exactly once after dependencies and before app.js", () => {
+test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search.js, catalog-cards.js, movie-detail.js, social-state.js, movie-page.js and modal-ui.js are packaged and loaded exactly once after dependencies and before app.js", () => {
     const featureScripts = [
         "profile.js",
         "messenger.js",
@@ -139,6 +139,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
         "movie-detail.js",
         "social-state.js",
         "movie-page.js",
+        "modal-ui.js",
     ];
 
     const scripts = htmlScriptEntries(readProjectFile("index.html")).filter(
@@ -153,6 +154,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     const movieDetailIndex = scriptSources.indexOf("movie-detail.js");
     const socialStateIndex = scriptSources.indexOf("social-state.js");
     const moviePageIndex = scriptSources.indexOf("movie-page.js");
+    const modalUiIndex = scriptSources.indexOf("modal-ui.js");
     const appIndex = scriptSources.indexOf("app.js");
     const catalogPageScript = scripts.find(
         ({ src }) => src === "catalog-page.js"
@@ -168,6 +170,9 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     );
     const moviePageScript = scripts.find(
         ({ src }) => src === "movie-page.js"
+    );
+    const modalUiScript = scripts.find(
+        ({ src }) => src === "modal-ui.js"
     );
 
     assert.ok(catalogPageScript, "index.html must load catalog-page.js");
@@ -250,6 +255,22 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
         /\btype\s*=\s*["']module["']/i,
         "movie-page.js must stay a classic deferred script in index.html"
     );
+    assert.ok(modalUiScript, "index.html must load modal-ui.js");
+    assert.match(
+        modalUiScript.attrs,
+        /\bdefer\b/i,
+        "modal-ui.js must use deferred execution in index.html"
+    );
+    assert.doesNotMatch(
+        modalUiScript.attrs,
+        /\basync\b/i,
+        "modal-ui.js must not use async loading in index.html"
+    );
+    assert.doesNotMatch(
+        modalUiScript.attrs,
+        /\btype\s*=\s*["']module["']/i,
+        "modal-ui.js must stay a classic deferred script in index.html"
+    );
     assert.deepEqual(
         scriptSources.slice(catalogControlsIndex, appIndex + 1),
         [
@@ -260,9 +281,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
             "movie-detail.js",
             "social-state.js",
             "movie-page.js",
+            "modal-ui.js",
             "app.js",
         ],
-        "index.html must load catalog feature scripts, movie-detail.js, social-state.js, movie-page.js and app.js in order"
+        "index.html must load catalog feature scripts, movie-detail.js, social-state.js, movie-page.js, modal-ui.js and app.js in order"
     );
 
     assert.equal(countToken(scriptSources, "genre-collections.js"), 1);
@@ -273,6 +295,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     assert.equal(countToken(scriptSources, "movie-detail.js"), 1);
     assert.equal(countToken(scriptSources, "social-state.js"), 1);
     assert.equal(countToken(scriptSources, "movie-page.js"), 1);
+    assert.equal(countToken(scriptSources, "modal-ui.js"), 1);
     assert.equal(countToken(scriptSources, "app.js"), 1);
     assert.equal(
         catalogControlsIndex,
@@ -310,9 +333,14 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
         "movie-page.js must immediately follow social-state.js in index.html"
     );
     assert.equal(
-        appIndex,
+        modalUiIndex,
         moviePageIndex + 1,
-        "app.js must immediately follow movie-page.js in index.html"
+        "modal-ui.js must immediately follow movie-page.js in index.html"
+    );
+    assert.equal(
+        appIndex,
+        modalUiIndex + 1,
+        "app.js must immediately follow modal-ui.js in index.html"
     );
     assert.ok(
         genreIndex > scriptSources.indexOf("account-shell.js"),
@@ -345,6 +373,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     assert.ok(
         appIndex > moviePageIndex,
         "movie-page.js must load before app.js in index.html"
+    );
+    assert.ok(
+        appIndex > modalUiIndex,
+        "modal-ui.js must load before app.js in index.html"
     );
     assert.ok(
         appIndex > genreIndex,
@@ -401,6 +433,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     const loadedMovieDetailIndex = loaded.indexOf("movie-detail.js");
     const loadedSocialStateIndex = loaded.indexOf("social-state.js");
     const loadedMoviePageIndex = loaded.indexOf("movie-page.js");
+    const loadedModalUiIndex = loaded.indexOf("modal-ui.js");
     const loadedAppIndex = loaded.indexOf("app.js");
 
     assert.deepEqual(
@@ -418,9 +451,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
             "movie-detail.js",
             "social-state.js",
             "movie-page.js",
+            "modal-ui.js",
             "app.js",
         ],
-        "the test harness must load catalog feature scripts, movie-detail.js, social-state.js, movie-page.js and app.js in order"
+        "the test harness must load catalog feature scripts, movie-detail.js, social-state.js, movie-page.js, modal-ui.js and app.js in order"
     );
 
     assert.equal(countToken(loaded, "genre-collections.js"), 1);
@@ -431,6 +465,7 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     assert.equal(countToken(loaded, "movie-detail.js"), 1);
     assert.equal(countToken(loaded, "social-state.js"), 1);
     assert.equal(countToken(loaded, "movie-page.js"), 1);
+    assert.equal(countToken(loaded, "modal-ui.js"), 1);
     assert.equal(countToken(loaded, "app.js"), 1);
     assert.equal(
         loadedCatalogControlsIndex,
@@ -468,9 +503,14 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
         "movie-page.js must immediately follow social-state.js in the test harness"
     );
     assert.equal(
-        loadedAppIndex,
+        loadedModalUiIndex,
         loadedMoviePageIndex + 1,
-        "app.js must immediately follow movie-page.js in the test harness"
+        "modal-ui.js must immediately follow movie-page.js in the test harness"
+    );
+    assert.equal(
+        loadedAppIndex,
+        loadedModalUiIndex + 1,
+        "app.js must immediately follow modal-ui.js in the test harness"
     );
     assert.ok(
         loadedGenreIndex > loaded.indexOf("account-shell.js"),
@@ -503,6 +543,10 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     assert.ok(
         loadedAppIndex > loadedMoviePageIndex,
         "movie-page.js must load before app.js in the test harness"
+    );
+    assert.ok(
+        loadedAppIndex > loadedModalUiIndex,
+        "modal-ui.js must load before app.js in the test harness"
     );
     assert.ok(
         loadedAppIndex > loadedGenreIndex,
@@ -561,6 +605,8 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
     assert.equal(countToken(coverageTargets, "movie-detail.js"), 1);
     assert.equal(countToken(lintTargets, "movie-page.js"), 1);
     assert.equal(countToken(coverageTargets, "movie-page.js"), 1);
+    assert.equal(countToken(lintTargets, "modal-ui.js"), 1);
+    assert.equal(countToken(coverageTargets, "modal-ui.js"), 1);
 
     for (const name of featureScripts) {
         assert.equal(
@@ -590,6 +636,11 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
         countToken(dockerSources, "movie-page.js"),
         1,
         "movie-page.js must appear exactly once in the Docker static COPY list"
+    );
+    assert.equal(
+        countToken(dockerSources, "modal-ui.js"),
+        1,
+        "modal-ui.js must appear exactly once in the Docker static COPY list"
     );
     assert.equal(
         countToken(dockerSources, "app.js"),
@@ -629,6 +680,11 @@ test("genre-collections.js, catalog-controls.js, catalog-page.js, catalog-search
         countToken(releaseArchives[0].sources, "movie-page.js"),
         1,
         "movie-page.js must appear exactly once in the release static archive"
+    );
+    assert.equal(
+        countToken(releaseArchives[0].sources, "modal-ui.js"),
+        1,
+        "modal-ui.js must appear exactly once in the release static archive"
     );
     assert.equal(
         countToken(releaseArchives[0].sources, "app.js"),
