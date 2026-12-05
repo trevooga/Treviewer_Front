@@ -9,6 +9,11 @@ const { app, window, document, json, mockApi, resetApi, waitFor, flush, calls } 
 
 const ROOT = path.join(__dirname, "..");
 
+// Snapshot the shared feature registry before any test can mutate app.ext
+// (some account tests temporarily delete app.ext.profile), so the inventory
+// and load-order assertions stay independent of test execution order.
+const REGISTERED_FEATURES = Object.keys(app.ext).sort();
+
 const MOVIES = {
     258687: { id: 258687, name: "Интерстеллар", year: 2014, type: "movie", rating: { kp: 8.7 } },
     535341: { id: 535341, name: "1+1", year: 2011, type: "movie", rating: { kp: 8.8 } },
@@ -1779,6 +1784,7 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         catalogPage: "catalog-page.js",
         catalogSearch: "catalog-search.js",
         catalogCards: "catalog-cards.js",
+        movieDetail: "movie-detail.js",
     };
     const featureOrder = Object.values(featureFiles);
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
@@ -1867,11 +1873,22 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         browserScripts.indexOf("catalog-search.js") < appIndex,
         "catalog-search.js must load before app.js"
     );
-
-    const registryNames = Object.keys(app.ext);
+    assert.equal(
+        browserScripts.filter((src) => src === "movie-detail.js").length,
+        1,
+        "index.html must reference movie-detail.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("movie-detail.js") > browserScripts.indexOf("catalog-cards.js"),
+        "movie-detail.js must load after catalog-cards.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("movie-detail.js") < appIndex,
+        "movie-detail.js must load before app.js"
+    );
 
     assert.deepEqual(
-        [...registryNames].sort(),
+        REGISTERED_FEATURES,
         Object.keys(featureFiles).sort(),
         "the registered feature set changed without updating the load-order check"
     );
@@ -1967,6 +1984,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
     assert.ok(
         harnessRequires.indexOf("catalog-search.js") < harnessAppIndex,
         "catalog-search.js must be required before app.js"
+    );
+    assert.equal(
+        harnessRequires.filter((name) => name === "movie-detail.js").length,
+        1,
+        "tests/setup.js must require movie-detail.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("movie-detail.js") > harnessRequires.indexOf("catalog-cards.js"),
+        "movie-detail.js must be required after catalog-cards.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("movie-detail.js") < harnessAppIndex,
+        "movie-detail.js must be required before app.js"
     );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(

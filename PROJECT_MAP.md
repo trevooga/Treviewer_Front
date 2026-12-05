@@ -33,9 +33,9 @@ npm run lint      # node --check on every JS file
 
 `npm run lint` and `npm run coverage` both include `auth.js`, `comments.js`,
 `player.js`, `account-tabs.js`, `account-shell.js`, `genre-collections.js`,
-`catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, and `catalog-cards.js`; the CI
-workflow runs these exact scripts, so the feature modules are covered by the
-same gates as the core.
+`catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`,
+and `movie-detail.js`; the CI workflow runs these exact scripts, so the feature
+modules are covered by the same gates as the core.
 
 ---
 
@@ -58,18 +58,24 @@ Browser
         catalog-page.js -> pushes catalogPage feature() into window.TREVIEWER_FEATURES
         catalog-search.js -> pushes catalogSearch feature() into window.TREVIEWER_FEATURES
         catalog-cards.js -> pushes catalogCards feature() into window.TREVIEWER_FEATURES
+        movie-detail.js -> pushes movieDetail feature() into window.TREVIEWER_FEATURES
         app.js      -> reads config, builds core, calls feature(core), boots
 
 app.js owns:  DOM helpers, API client, session, global hash parsing and route
-              dispatch, titles, header, catalog route ownership, movie page
-              shell and player placement, modal infrastructure, public-profile
-              bridge, and thin compatibility adapters.
-              The comments UI lives in comments.js; app.js keeps its validation
-              adapter and movie-page render wiring. The player section lives in
-              player.js; app.js keeps the `createPlayerSection` test adapter and
-              the movie-page placement/watch-focus wiring. The account list tabs
-              live in account-tabs.js. The account page shell, profile settings
-              tab, and deletion flow live in account-shell.js; app.js keeps the
+              dispatch, titles, header, catalog route ownership, movie route
+              ownership and shell, player placement, modal infrastructure,
+              public-profile bridge, and thin compatibility adapters.
+              The movie-detail presentation builders (hero, people, fallback
+              mark picker) live in movie-detail.js; app.js keeps `renderMovie`
+              orchestration, the three thin builders/adapters, API requests,
+              the route/stale guard, player/comments/profile placement, watch
+              focus, and social state. The comments UI lives in comments.js;
+              app.js keeps its validation adapter and movie-page render wiring.
+              The player section lives in player.js; app.js keeps the
+              `createPlayerSection` test adapter and the movie-page
+              placement/watch-focus wiring. The account list tabs live in
+              account-tabs.js. The account page shell, profile settings tab,
+              and deletion flow live in account-shell.js; app.js keeps the
               `renderAccount` route adapter and the thin
               `renderFavoritesTab`/`renderMarksTab`/`renderFriendsTab` adapters.
               Genre collection route recognition, titles, fetching, rendering,
@@ -97,15 +103,16 @@ extensions in `ext[name]`; app.js calls them through `ext.profile`,
 `ext.catalogControls` (catalog controls go through `createCatalogSearch`,
 `createFilters`, and `resetFilters`), `ext.catalogPage` (the catalog route goes
 through `render`), `ext.catalogSearch` (search execution goes through
-`searchMovies`, `validateSearchFilters`, and `renderSearchResults`), and
-`ext.catalogCards` (cards/posters and inline previews). This is the
-dependency-injection contract.
+`searchMovies`, `validateSearchFilters`, and `renderSearchResults`),
+`ext.catalogCards` (cards/posters and inline previews), and `ext.movieDetail`
+(the movie page builders go through `createDetailHero`, `createPeople`, and
+`createMarkSection`). This is the dependency-injection contract.
 ```
 
 **Feature contract:** a module is an IIFE that ends with
 `(globalThis.TREVIEWER_FEATURES ||= []).push(feature);`.
 `feature(core)` returns an object with a `name` (becomes `ext[name]`) plus
-public methods. The `core` object is assembled in `initFeatures()` (`app.js:2410–2440`).
+public methods. The `core` object is assembled in `initFeatures()` (`app.js:1991–2027`).
 When adding a new module, follow this exact pattern and add the `<script>`
 before `app.js` in `index.html` (and require it before `app.js` in `tests/setup.js`).
 
@@ -113,7 +120,7 @@ before `app.js` in `index.html` (and require it before `app.js` in `tests/setup.
 
 ## 3. File-by-file map
 
-### `index.html` (79 lines)
+### `index.html` (81 lines)
 Static shell only. Contains:
 - Content-Security-Policy meta (`connect-src 'self'`, `frame-src https://kinodivbox.github.io`, Google Fonts allowances, `img-src` includes `blob:`).
 - Header/nav, mobile nav, footer, and mount points:
@@ -125,12 +132,13 @@ Static shell only. Contains:
 - Script tags in dependency order: `config.js`, `crypto.js`, `profile.js`,
   `messenger.js`, `auth.js`, `comments.js`, `player.js`, `account-tabs.js`,
   `account-shell.js`, `genre-collections.js`, `catalog-controls.js`,
-  `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, `app.js`.
+  `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`,
+  `movie-detail.js`, `app.js`.
   **Order matters:** `auth.js`, `comments.js`, `player.js`, `account-tabs.js`,
   `account-shell.js`, `genre-collections.js`, `catalog-controls.js`,
-  `catalog-page.js`, `catalog-search.js`, and `catalog-cards.js` must load before `app.js`, which
-  calls their factories. All are deferred, so the feature registration order is
-  preserved.
+  `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, and
+  `movie-detail.js` must load before `app.js`, which calls their factories. All
+  are deferred, so the feature registration order is preserved.
 
 Change here when: adding a global UI mount point, script file, or CSP source.
 
@@ -143,17 +151,21 @@ Never put secrets here. Validated/clamped by `validateConfig` (`app.js:15`).
 
 Change here when: pointing the frontend at another API, page size, trusted player domain, or filter lists.
 
-### `app.js` (2,517 lines) — core application
+### `app.js` (2,107 lines) — core application
 The largest file. Use the line index below. Wrapped in an IIFE with `"use strict"`.
 The auth-modal form itself has moved to `auth.js`; `app.js` keeps only the
 `openAuthModal(mode)` adapter and the core wiring. The movie comments UI has moved
 to `comments.js`; `app.js` keeps the initial fetch in `renderMovie`, the
 `validateComment` test adapter, and the frozen-core wiring. The player section
 has moved to `player.js`; `app.js` keeps the `createPlayerSection` test adapter,
-the `renderMovie` placement, and the watch-route focus behavior. The favorites,
-fallback marks, and friends list tabs have moved to `account-tabs.js`. The
-account page shell, profile settings tab, and deletion flow have moved to
-`account-shell.js`; `app.js` keeps only routing and the thin
+the `renderMovie` placement, and the watch-route focus behavior. The movie-detail
+presentation builders (`createDetailHero`, `createPeople`, and
+`createMarkSection`) have moved to `movie-detail.js`; `app.js` keeps route
+ownership, `renderMovie` orchestration, the three thin adapters, API calls, the
+route/stale guard, player/comments/profile placement, watch focus, and social
+state. The favorites, fallback marks, and friends list tabs have moved to
+`account-tabs.js`. The account page shell, profile settings tab, and deletion
+flow have moved to `account-shell.js`; `app.js` keeps only routing and the thin
 `renderAccount`/`renderFavoritesTab`/`renderMarksTab`/`renderFriendsTab`
 adapters plus the frozen-core wiring. Genres, collection routing helpers,
 fetching, rendering, collection filters, cards, error states, and abort/stale
@@ -174,52 +186,53 @@ rendering live in `catalog-cards.js`; `app.js` keeps thin adapters.
 | Area | Lines | What it does |
 | --- | --- | --- |
 | Config validation & constants | 6–84 | `validateConfig` (15), `normalizeFilterOptions` (64), `CONFIG` (84) |
-| DOM refs & `state` | 86–152 | `$` (86), `main` (89), `modalRoot` (90), `toastRegion` (91), global mutable state (97) |
-| User cache | 154–189 | `cachedUser` (154), `storeUserCache` (172), `isSignedIn` (187) (display name only; session is an HttpOnly cookie) |
-| Event bus + module registry | 191–218 | `listeners` (197), `ext` (198), `on` (200), `emit` (210) |
-| Utility helpers | 220–293 | `mediaUrl` (221), `clampInt` (225), `isPositiveID` (235), `cleanText` (244), `cleanSearchInput` (271), `utf8Length` (277), `validHttpUrl` (283) |
-| DOM builders | 295–474 | `node` (296), `button` (393), `clear` (413), `setMain` (425), `showToast` (449) |
-| API client | 476–643 | `ApiError` (476), `api` (489: timeout, abort linking, CSRF header, JSON, credentials) |
-| Session lifecycle | 645–737 | `readApiError` (645), `sessionRestoreController` (654), `setSession` (656), `signOut` (674), `restoreSession` (698), `requireAuth` (724) |
-| Header & theme | 739–823 | `renderHeader` (739), `applyTheme` (799) |
-| Routing | 825–955 | `ID_ROUTES` (826), `STATIC_ROUTES` (832), `currentRoute` (839: delegates collection routes to `ext.genreCollections.matchRoute`), `ROUTE_TITLES` (864), `titleForRoute` (873: delegates collection titles), `navigate` (881: dispatches collection routes through the adapters and calls the `renderCatalog` adapter at 954) |
-| SVG/logo helpers | 957–999 | `SVG_NS` (957), `svgNode` (959), `lineIcon` (971), `createLogo` (982), `reducedMotion` (986), `focusCatalogHeading` (990) |
-| Catalog-controls adapters | 1001–1015 | Thin delegates to `ext.catalogControls`: `createCatalogSearch` (1005), `createFilters` (1009), `resetFilters` (1013); implementation lives in `catalog-controls.js` |
-| Genre collection adapters | 1017–1060 | Thin delegates to `ext.genreCollections`: `genreSlug` (1022), `collectionHash` (1026), `cancelCollectionRequest` (1030), `renderCollections` (1034), `buildCollectionParams` (1038), `fetchCollection` (1042), `normalizeCollectionMovies` (1046), `renderCollectionResults` (1050), `renderCollectionError` (1054), `renderCollection` (1058); implementation lives in `genre-collections.js` |
-| Catalog page adapter + shared skeletons | 1062–1083 | Thin `renderCatalog` (1065) delegates to `ext.catalogPage.render(false, filtersOpen)`; `createSkeletons` (1069–1083) stays shared in `app.js` for the catalog page, account tabs and genre collections |
+| DOM refs & `state` | 86–152 | `$` (86), `main` (89), `modalRoot` (90), `toastRegion` (91), global mutable state (95) |
+| User cache | 154–189 | `cachedUser` (152), `storeUserCache` (170), `isSignedIn` (185) (display name only; session is an HttpOnly cookie) |
+| Event bus + module registry | 191–218 | `listeners` (195), `ext` (196), `on` (198), `emit` (208) |
+| Utility helpers | 220–293 | `mediaUrl` (219), `clampInt` (223), `isPositiveID` (233), `cleanText` (242), `cleanSearchInput` (269), `utf8Length` (275), `validHttpUrl` (281) |
+| DOM builders | 295–474 | `node` (294), `button` (391), `clear` (411), `setMain` (423), `showToast` (447) |
+| API client | 476–643 | `ApiError` (476), `api` (487: timeout, abort linking, CSRF header, JSON, credentials) |
+| Session lifecycle | 645–737 | `readApiError` (643), `setSession` (654), `signOut` (672), `restoreSession` (696), `requireAuth` (722) |
+| Header & theme | 739–823 | `renderHeader` (737), `applyTheme` (797) |
+| Routing | 825–955 | `ID_ROUTES` (824), `STATIC_ROUTES` (830), `currentRoute` (837: delegates collection routes to `ext.genreCollections.matchRoute`), `ROUTE_TITLES` (862), `titleForRoute` (871: delegates collection titles), `navigate` (879: dispatches collection routes through the adapters and calls the `renderCatalog` adapter) |
+| SVG/logo helpers | 955–999 | `SVG_NS` (955), `svgNode` (957), `lineIcon` (969), `createLogo` (980), `reducedMotion` (984), `focusCatalogHeading` (988) |
+| Catalog-controls adapters | 1001–1015 | Thin delegates to `ext.catalogControls`: `createCatalogSearch` (1003), `createFilters` (1007), `resetFilters` (1011); implementation lives in `catalog-controls.js` |
+| Genre collection adapters | 1017–1060 | Thin delegates to `ext.genreCollections`: `genreSlug` (1020), `collectionHash` (1024), `cancelCollectionRequest` (1028), `renderCollections` (1032), `buildCollectionParams` (1036), `fetchCollection` (1040), `normalizeCollectionMovies` (1044), `renderCollectionResults` (1048), `renderCollectionError` (1052), `renderCollection` (1056); implementation lives in `genre-collections.js` |
+| Catalog page adapter + shared skeletons | 1062–1083 | Thin `renderCatalog` (1063) delegates to `ext.catalogPage.render(false, filtersOpen)`; `createSkeletons` (1067–1083) stays shared in `app.js` for the catalog page, account tabs and genre collections |
 | Inline catalog preview adapters | 1088–1106 | Thin delegates to `ext.catalogCards`: close, current-card check, position, open and description |
 | Poster URL helper | 1108–1120 | `posterUrls` (1108) stays in `app.js` and is injected into catalog features |
 | Catalog search adapters | 1123–1133 | Thin delegates to `ext.catalogSearch`: `searchMovies`, `validateSearchFilters`, `renderSearchResults` |
 | Shared display helpers | 1135–1194 | Thin `posterElement`/`createMovieCard` delegates, then `readableType`, `formatNumber`, `pluralFilms`; `pluralRules`/`FILM_FORMS` are internal |
 | Health check | 1196–1209 | `checkHealth` (1196) |
-| Movie page | 1211–1782 | `renderMovie` (1211: fetches movie + comments page 1/limit 50, places `ext.player`, handles watch focus), `createDetailHero` (1353), `createPeople` (1571), `createMarkSection` (1694) |
-| Social state | 1784–2020 | `refreshSocialState` (1784), `toggleFavorite` (1902), `isValidMark` (1955), `setMark` (1962) |
-| Comment test adapter | 2021–2024 | `validateComment(text)` delegates to `ext.comments.validate(text)` |
-| Player test adapter | 2026–2028 | `createPlayerSection(movie)` delegates to `ext.player.render(movie)` |
-| Modal infrastructure | 2030–2213 | `createModalHeader` (2030), `openModal` (2067), `closeModal` (2125), `openConfirmModal` (2141) |
-| Auth adapter | 2215–2217 | `openAuthModal(mode)` delegates to `ext.auth.open(mode)` only |
-| Public profile bridge | 2219–2255 | `openPublicProfile` (2219), `addFriend` (2224) |
-| Account shell adapter | 2257–2261 | `renderAccount` (2257) delegates to `ext.accountShell.render()` |
-| Account-tab adapters | 2263–2273 | `renderFavoritesTab` (2263), `renderMarksTab` (2267), `renderFriendsTab` (2271) delegate to `ext.accountTabs` |
-| Shared movie lookup | 2275–2296 | `fetchMovies` (2275), `fetchMovieEntries` (2279) |
-| Boot | 2298–2408 | `loadInitialPage` (2298), `boot` (2323), `initFeatures` (2410–2440: frozen core) |
-| Test exports | 2442–2517 | `module.exports` and guarded startup; app adapters remain exported for tests |
+| Movie route | 1211–1363 | `renderMovie` (1211: route/stale guards, movie + comments page 1/limit 50, composes hero → player → people → profile review/tag or fallback mark → comments, watch focus, social refresh); thin adapters `createDetailHero` (1353), `createPeople` (1357), `createMarkSection` (1361) delegate to `ext.movieDetail` |
+| Social state | 1365–1600 | `refreshSocialState` (1365), `toggleFavorite` (1483), `isValidMark` (1536), `setMark` (1543) |
+| Comment test adapter | 1602–1605 | `validateComment(text)` delegates to `ext.comments.validate(text)` |
+| Player test adapter | 1607–1609 | `createPlayerSection(movie)` delegates to `ext.player.render(movie)` |
+| Modal infrastructure | 1611–1794 | `createModalHeader` (1611), `openModal` (1648), `closeModal` (1706), `openConfirmModal` (1722) |
+| Auth adapter | 1796–1798 | `openAuthModal(mode)` delegates to `ext.auth.open(mode)` only |
+| Public profile bridge | 1800–1836 | `openPublicProfile` (1800), `addFriend` (1805) |
+| Account shell adapter | 1838–1842 | `renderAccount` (1838) delegates to `ext.accountShell.render()` |
+| Account-tab adapters | 1844–1854 | `renderFavoritesTab` (1844), `renderMarksTab` (1848), `renderFriendsTab` (1852) delegate to `ext.accountTabs` |
+| Shared movie lookup | 1856–1877 | `fetchMovies` (1856), `fetchMovieEntries` (1860) |
+| Boot | 1879–1989 | `loadInitialPage` (1879), `boot` (1904) |
+| Feature registration / frozen core | 1991–2027 | `initFeatures` (1991) assembles the frozen `core` (1992–2014), iterates `TREVIEWER_FEATURES`, and registers `ext[name]` |
+| Test exports | 2029–2107 | guarded startup (2029–2045), `module.exports` (2047–2105), IIFE close (2107); app adapters remain exported for tests |
 
 **Important behaviors in `app.js`:**
-- `api()` (`app.js:489`) always sends `X-Requested-With: treviewer`, `credentials: "same-origin"`, `redirect: "error"`, applies a timeout, and unwraps `payload.data`. `auth:false` skips global 401 logout behavior.
+- `api()` (`app.js:487`) always sends `X-Requested-With: treviewer`, `credentials: "same-origin"`, `redirect: "error"`, applies a timeout, and unwraps `payload.data`. `auth:false` skips global 401 logout behavior.
 - Catalog searches use `AbortController` inside `catalog-search.js`. Starting another search cancels the previous request; leaving the catalog cancels the active request and clears the debounce in `navigate` (`app.js:890–899`).
 - `renderSearchResults` (`catalog-search.js:343`) creates cards through the injected `createMovieCard` adapter. `catalog-cards.js` owns accessible card markup and lazy poster fallback; it tries the full poster after preview failure and removes cards with no loadable poster.
 - Catalog pagination follows the server's total and page boundaries. The displayed page can contain fewer cards after filtering, including zero.
 - `setMain()` replaces `#main-content` synchronously to avoid view-transition races.
-- `renderAccount` (`app.js:2257–2261`) is only a route adapter to `ext.accountShell.render()`; the shell, profile settings forms, and deletion modal live in `account-shell.js`.
-- `renderCatalog` (`app.js:1063–1066`) is only a route adapter to `ext.catalogPage.render(false, filtersOpen)`; catalog composition, page-size and grid/list controls live in `catalog-page.js`. `createSkeletons` (`app.js:1067–1083`) remains shared in `app.js` and is injected into the page feature.
+- `renderAccount` (`app.js:1838–1842`) is only a route adapter to `ext.accountShell.render()`; the shell, profile settings forms, and deletion modal live in `account-shell.js`.
+- `renderCatalog` (`app.js:1063–1065`) is only a route adapter to `ext.catalogPage.render(false, filtersOpen)`; catalog composition, page-size and grid/list controls live in `catalog-page.js`. `createSkeletons` (`app.js:1067–1083`) remains shared in `app.js` and is injected into the page feature.
 - `searchMovies`/`validateSearchFilters`/`renderSearchResults` (`app.js:1123–1133`) are thin adapters to `ext.catalogSearch`; filter validation, parameter building, page cache, request/abort handling, results and pagination live in `catalog-search.js`. The results feature receives card and preview methods through frozen-core adapters to `catalog-cards.js`, with no direct feature-to-feature dependency.
 - Collection routes are recognized and rendered by `genre-collections.js`; `app.js` still owns hash parsing, `navigate` dispatch and `document.title`. Late collection responses are guarded inside the feature by a request id plus the current hash/genre check, and leaving a collection route aborts its request.
 - The Friends tab and mobile profile use the `renderFriendsTab` adapter to `ext.accountTabs.renderFriends` with the API's avatar URL, the recipient's messaging permissions, and the same remove action; the mobile profile passes `{ showHeading: false }`. `boot()` updates the Back to top control when the page height changes, excluding the footer's own height.
 - All user text is rendered with `textContent` / `node({text})`; **never introduce `innerHTML`** (XSS policy).
 - Player URLs are validated by `player.js` against `CONFIG.trustedPlayerOrigins` and embedded in a sandboxed `iframe` (`createPlayerFrame`). `renderMovie` places `ext.player.render(movie)` directly under the detail hero (`app.js:1285–1287`) and keeps watch-route focus/scroll in the same function.
-- `openAuthModal` is only a 3-line adapter (`app.js:2215–2217`). Current call sites remain in `requireAuth` (`732`), the header auth button (`757`), the comments guest prompt in `comments.js`, and the mobile profile guard (`2353`). The adapter delegates to `ext.auth.open(mode)`; no form construction, validation, switching, or submit logic remains in `app.js`.
-- `renderMovie` owns the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` with `auth:false`; a failure resolves to `[]`, so the movie still renders with the empty-comments state. It passes the movie id and list to `ext.comments.render(movieID, comments)` (`app.js:1299–1301`). `validateComment` (`app.js:2021–2024`) is only a test/API adapter to `ext.comments.validate`. Comments code must stay in `comments.js` and render user text with `textContent`/`node({ text })`. `createPlayerSection` (`app.js:2026–2028`) is likewise only a compatibility adapter to `ext.player.render`.
+- `openAuthModal` is only a 3-line adapter (`app.js:1796–1798`). Current call sites remain in `requireAuth` (`732`), the header auth button (`757`), the comments guest prompt in `comments.js`, and the mobile profile guard (`1934`). The adapter delegates to `ext.auth.open(mode)`; no form construction, validation, switching, or submit logic remains in `app.js`.
+- `renderMovie` owns the movie/comment API orchestration: `GET /api/v1/movies/:id` plus the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` with `auth:false`; a comments failure resolves to `[]`, so the movie still renders with the empty-comments state. It composes hero, `ext.player.render`, people, `ext.profile` review/tag (or the fallback mark section when no profile feature is present), and `ext.comments.render(movieID, comments)` (`app.js:1270–1307`), then applies the route/stale guard, watch focus, and social refresh. `validateComment` (`app.js:1602–1605`) is only a test/API adapter to `ext.comments.validate`; `createPlayerSection` (`app.js:1607–1609`) is likewise only a compatibility adapter to `ext.player.render`; `createDetailHero`/`createPeople`/`createMarkSection` (`app.js:1353–1363`) are thin adapters to `ext.movieDetail`.
 
 ### `auth.js` (352 lines) — login / registration modal
 Feature module (`name: "auth"`), registered via `TREVIEWER_FEATURES` and loaded
@@ -236,8 +249,8 @@ modal into the existing `#modal-root` and returns nothing.
 `cleanText`, `utf8Length: coreUtf8Length`, `showToast`, `readApiError`, `setSession`, `emit`,
 `state`, `refreshSocialState`, `currentRoute`, `navigate`.
 They are supplied by the frozen `core` object assembled in `initFeatures`
-(`app.js:2410–2440`); `setSession` and `refreshSocialState` are the auth-specific
-additions on the core export line `app.js:2417`. Auth does not reach into `app.js`
+(`app.js:1991–2027`); `setSession` and `refreshSocialState` are the auth-specific
+additions on the core export line `app.js:1998`. Auth does not reach into `app.js`
 closures or create mutable globals, and no broader application internals are exposed.
 
 | Area | Lines | Key functions / behavior |
@@ -248,7 +261,7 @@ closures or create mutable globals, and no broader application internals are exp
 | Mode switch / close | 304–343 | `.auth-switch button` calls `open("register" \| "login")`; rendering ends with the shared `openModal(content)` |
 | Feature export | 345–351 | returns `{ name: "auth", open }`, pushes into `TREVIEWER_FEATURES` |
 
-**Integration point:** `app.js:2215` `openAuthModal(mode)` calls `ext.auth.open(mode)`.
+**Integration point:** `app.js:1796` `openAuthModal(mode)` calls `ext.auth.open(mode)`.
 The test harness must load `auth.js` before `app.js` so the feature is registered
 before `initFeatures()` runs; otherwise `.auth-switch button` will not exist.
 
@@ -270,7 +283,7 @@ also registers `name: "comments"`.
 `node`, `button`, `clear`, `$`, `api`, `state`, `isSignedIn`, `cleanText`,
 `isPositiveID`, `showToast`, `readApiError`, `openConfirmModal`, `openAuthModal`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). The guest prompt calls the injected `openAuthModal("login")`,
+(`app.js:1991–2027`). The guest prompt calls the injected `openAuthModal("login")`,
 so it reaches the real auth modal through the app adapter rather than importing
 `auth.js` directly. The module reaches no `app.js` closure and creates no mutable
 globals.
@@ -295,7 +308,7 @@ requiring `app.js`, so `renderMovie` sees `ext.comments` and the guest prompt ca
 reach the real auth feature.
 
 **Integration point:** `app.js:1299–1306` renders the section from the initial
-fetch; `app.js:2021–2024` delegates `validateComment` to this module.
+fetch; `app.js:1602–1605` delegates `validateComment` to this module.
 
 ### `player.js` (129 lines) — movie player section
 Feature module (`name: "player"`), registered via `TREVIEWER_FEATURES` and loaded
@@ -313,7 +326,7 @@ a click, and the function returns before the asynchronous request completes.
 `api`, `validHttpUrl`, `CONFIG`, `isPositiveID`, `cleanText`, `node`,
 `readApiError`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). The module receives every app dependency explicitly, reaches
+(`app.js:1991–2027`). The module receives every app dependency explicitly, reaches
 no `app.js` closure, and creates no mutable globals.
 
 | Area | Lines | Key functions / behavior |
@@ -329,7 +342,7 @@ no `app.js` closure, and creates no mutable globals.
 between the detail hero and the people block (`app.js:1285–1287`), so the section
 appears directly under the movie card and starts loading automatically. The watch
 route (`#/movie/<id>/watch`) still focuses and scrolls to `.player-section h2`
-inside `renderMovie` (`app.js:1309–1313`). `app.js:2026–2028` keeps
+inside `renderMovie` (`app.js:1309–1313`). `app.js:1607–1609` keeps
 `createPlayerSection(movie)` as a thin compatibility adapter for existing tests;
 there is no duplicate player implementation in `app.js`. `index.html` loads
 `player.js` exactly once after `comments.js` and before `app.js` (deferred);
@@ -363,7 +376,7 @@ second heading. All three return promises that resolve after the list settles.
 `cleanText`, `lineIcon`, `fetchMovies`, `fetchMovieEntries`, `createMovieCard`,
 `createSkeletons`, `emit`, `ext`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). `fetchMovies`/`fetchMovieEntries` remain in `app.js` as
+(`app.js:1991–2027`). `fetchMovies`/`fetchMovieEntries` remain in `app.js` as
 shared helpers; friends use `ext.profile.avatarElement` through the injected
 `ext`. The module reaches no `app.js` closure and creates no mutable globals.
 
@@ -381,7 +394,7 @@ shared helpers; friends use `ext.profile.avatarElement` through the injected
 account tabs: favorites calls the `renderFavoritesTab` adapter; marks prefers
 `ext.profile.renderMyReviews(target)` when the profile feature is available and
 uses the `renderMarksTab` adapter only as the fallback; friends calls the
-`renderFriendsTab` adapter. The adapters (`app.js:2263–2273`) are
+`renderFriendsTab` adapter. The adapters (`app.js:1844–1854`) are
 compatibility-only delegates to `ext.accountTabs`. `profile.js` embeds the
 friends list on the mobile profile through
 `core.renderFriendsTab(list, { showHeading: false })` (`profile.js:247`), so it
@@ -420,7 +433,7 @@ module-internal. `app.js` retains only the `renderAccount` route adapter.
 `cleanText`, `utf8Length`, `storeUserCache`, `renderHeader`, `signOut`, `emit`,
 `ext`, `renderFavoritesTab`, `renderMarksTab`, `renderFriendsTab`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). The module reaches no `app.js` closure and creates no
+(`app.js:1991–2027`). The module reaches no `app.js` closure and creates no
 mutable globals.
 
 | Area | Lines | Key functions / behavior |
@@ -437,7 +450,7 @@ mutable globals.
 
 **Integration / load order:** routes `#/profile`, `#/favorites`, and `#/friends`
 set `state.accountTab` and call `renderAccount` (`app.js:924–931`), which
-delegates to `ext.accountShell.render()` (`app.js:2257–2261`). `index.html` loads
+delegates to `ext.accountShell.render()` (`app.js:1838–1842`). `index.html` loads
 `account-shell.js` exactly once after `account-tabs.js` and before `app.js`
 (deferred); `tests/setup.js` requires the same order before `app.js`, so
 `initFeatures()` registers `ext.accountShell` before any route runs.
@@ -480,7 +493,7 @@ hashes so `app.js` can continue parsing.
 `formatNumber`, `pluralFilms`, `posterUrls`, `reducedMotion`,
 `closeCatalogPreview`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). The module reaches no `app.js` closure and creates no
+(`app.js:1991–2027`). The module reaches no `app.js` closure and creates no
 mutable globals; its abort controller and request id are module-local.
 
 | Area | Lines | Key functions / behavior |
@@ -557,7 +570,7 @@ returns nothing. The module registers `name: "catalogControls"`.
 `showToast`, `cleanSearchInput`, `searchMovies`, `renderCatalog`,
 `focusCatalogHeading`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). The module reaches no `app.js` closure and creates no
+(`app.js:1991–2027`). The module reaches no `app.js` closure and creates no
 mutable globals.
 
 | Area | Lines | Key functions / behavior |
@@ -573,7 +586,7 @@ mutable globals.
 **Integration / load order:** `catalogPage.render` calls the `createFilters`
 adapter (`catalog-page.js:81`), appends the search form built through
 `createCatalogSearch` with the filter toggle (`catalog-page.js:130`), and the
-adapters at `app.js:1001–1015` delegate to `ext.catalogControls`. Search
+adapters at `app.js:1003–1013` delegate to `ext.catalogControls`. Search
 execution lives in `catalog-search.js` (`searchMovies`, `validateSearchFilters`,
 cache and cancellation), so the feature only updates `state.filters` and
 triggers the existing callers. `resetFilters` retains the current page size and
@@ -616,7 +629,7 @@ check when `skipHealth` is false, and returns a promise that resolves after
 `render(true)` skips health and opens the filter disclosure, `render(false,
 true)` keeps health but opens filters, and `render({ skipHealth, filtersOpen })`
 is accepted. The app adapter is `renderCatalog(filtersOpen = false)` at
-`app.js:1065–1067`, which calls `ext.catalogPage.render(false, filtersOpen)`.
+`app.js:1063–1065`, which calls `ext.catalogPage.render(false, filtersOpen)`.
 Only `name` and `render` are public.
 
 **Injected dependencies (exact `core` destructuring):**
@@ -625,9 +638,9 @@ Only `name` and `render` are public.
 `checkHealth`, `searchMovies`, `closeCatalogPreview`,
 `positionCatalogPreview`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). `createCatalogSearch`/`createFilters` are the app-core
-adapters at `app.js:1005–1011`, and `searchMovies` is the adapter at
-`app.js:1224–1226`, so there is no direct `catalogPage` → `catalogControls` or
+(`app.js:1991–2027`). `createCatalogSearch`/`createFilters` are the app-core
+adapters at `app.js:1003–1011`, and `searchMovies` is the adapter at
+`app.js:1123–1125`, so there is no direct `catalogPage` → `catalogControls` or
 `catalogPage` → `catalogSearch` feature dependency. `createSkeletons` remains
 owned by `app.js` and is injected, not duplicated. The module reaches no `app.js`
 closure and creates no mutable globals.
@@ -640,8 +653,8 @@ closure and creates no mutable globals.
 | View toggle | 209–241 | `createCatalogViewToggle(grid)` renders `Сетка`/`Список` buttons with `aria-pressed` and `aria-controls`; a click replaces `view-${state.catalogView}` on the grid, updates `state.catalogView`, repositions an open preview via `positionCatalogPreview()`, writes `localStorage["treviewer.catalogView"]`, and synchronizes every `aria-pressed` |
 | Feature export | 243–249 | returns `{ name: "catalogPage", render }` and pushes into `TREVIEWER_FEATURES` at 249 |
 
-**Integration / load order:** `navigate` (defined at `app.js:881`) still calls
-the `renderCatalog` adapter at `app.js:954`; the adapter delegates to
+**Integration / load order:** `navigate` (defined at `app.js:879`) still calls
+the `renderCatalog` adapter at `app.js:952`; the adapter delegates to
 `ext.catalogPage.render`.
 `index.html` loads `catalog-page.js` exactly once at line 26, after
 `catalog-controls.js` (line 25) and before `catalog-search.js` (line 27) and
@@ -696,7 +709,7 @@ module-internal. Only `name`, `searchMovies`, `validateSearchFilters`, and
 `catalogDescription`, `closeCatalogPreview`, `openCatalogPreview`,
 `isCatalogPreviewCard`, `currentRoute`, `focusCatalogHeading`.
 They come from the frozen `core` assembled in `initFeatures`
-(`app.js:2410–2440`). The preview/card helpers are app-core adapters to
+(`app.js:1991–2027`). The preview/card helpers are app-core adapters to
 `catalog-cards.js`; the module reaches no `app.js` closure, calls no
 other feature through `ext`, and creates no mutable globals; the cache and
 request controller live in the shared `state`.
@@ -773,6 +786,76 @@ ARIA state, detail success/failure, Escape/focus, route abort, stale/detached
 responses, and repositioning between grid and list layouts. `tests/account.test.js`
 tracks the feature registry and script order. Lint, coverage, Docker static COPY,
 and release archive each include `catalog-cards.js` exactly once.
+
+### `movie-detail.js` (464 lines) — movie page presentation builders
+Feature module (`name: "movieDetail"`), registered via `TREVIEWER_FEATURES`,
+loaded after `catalog-cards.js` and before `app.js` in the deferred browser and
+test script order. Phase 12 is a **presentation-only** extraction: this module
+owns `createDetailHero`, `createPeople`, and `createMarkSection`; it does not own
+the movie route, movie/comment requests, player/comments/profile placement,
+watch focus, social-state persistence, or any API contract. `app.js` retains
+`renderMovie` orchestration, the route/stale guard, API calls, and thin adapters
+for the three builders.
+
+**Public contract:** `ext.movieDetail.createDetailHero(movie)` returns a fresh
+`section.detail-hero` with the poster, type eyebrow, bounded title/alternative
+title, metadata, positive ratings, bounded description, favorite toggle, and
+optional share/profile favorite actions; `ext.movieDetail.createPeople(movie)`
+returns a `section.section` with at most 18 ordered people, or the existing empty
+`section.section`; `ext.movieDetail.createMarkSection(movie)` returns the
+`Ваша оценка` section with `#mark-note`, the 1–10 `#mark-picker`, selected state,
+accessible labels, and click callbacks. Only `name` and these three builders are
+public.
+
+**Injected dependencies (exact `core` destructuring):**
+`node`, `button`, `$`, `cleanText`, `validHttpUrl`, `readableType`,
+`posterElement`, `isSignedIn`, `isFavorite`, `toggleFavorite`, `getMark`,
+`setMark`, `createShareButton`, `createFavoriteMovieButton`.
+They come from the frozen `core` assembled in `initFeatures`
+(`app.js:1991–2027`). `createShareButton`/`createFavoriteMovieButton` are
+app-provided callbacks to `ext.messenger`/`ext.profile` (`app.js:2012–2013`), so
+the module has no direct `profile` or `messenger` dependency and no feature
+globals. `posterElement` is the app adapter to `catalog-cards.js`, preserving
+image URL validation, lazy loading, alt text, and poster fallback there;
+`isFavorite`/`toggleFavorite`/`getMark`/`setMark` keep favorite and mark
+persistence in `app.js` social state. The module reaches no `app.js` closure and
+creates no mutable globals.
+
+| Area | Lines | Key functions / behavior |
+| --- | --- | --- |
+| Feature setup | 10–26 | exact core destructuring |
+| `createDetailHero(movie)` | 28–242 | type eyebrow (`Кино` fallback), `cleanText` title/alternative (150 chars), year/age/length/countries metadata, КП/IMDb/TMDb ratings only when `Number(score) > 0` with `toFixed(1)`, description 1600 chars, poster via injected `posterElement`, share/profile favorite buttons, `♥ В избранном`/`♡ В избранное` state, favorite click delegates to `toggleFavorite(Number(movie.id), actions)` |
+| `createPeople(movie)` | 244–365 | preserves source order, slices to 18, optional section header `В кадре и за кадром`; safe `validHttpUrl(person.photo)` images with cleaned alt, `loading="lazy"`, `referrerpolicy="no-referrer"`; fallback `div.person-photo` `●` for rejected/missing photos; cleaned 70-char name with `Без имени` fallback and `Участник` alt fallback; empty/missing persons returns an empty `section.section` |
+| `createMarkSection(movie)` | 367–453 | `Ваша оценка` heading; `#mark-note` text `Выберите от 1 до 10`/`Войдите, чтобы оценить`; `#mark-picker` buttons 1–10 with `aria-label="Оценить на N из 10"`, `active` from `getMark(id)`, click calls `setMark(id, score)` (auth/API behavior stays in `app.js`) |
+| Feature export | 455–463 | returns `{ name: "movieDetail", createDetailHero, createPeople, createMarkSection }` and pushes into `TREVIEWER_FEATURES` at 463 |
+
+**Route composition / fallback:** `renderMovie` (`app.js:1211–1351`) keeps the
+movie and comments API calls and the stale-route guard, then appends, in order:
+back link, hero, `ext.player.render`, people, profile review/tag sections when
+`ext.profile` exists, otherwise `createMarkSection(movie)` as the existing
+fallback rating picker, then `ext.comments.render`. Watch-route focus/scroll and
+signed-in `refreshSocialState()` remain in `renderMovie`; no route or API
+behavior moved into this feature. The three app adapters at
+`app.js:1353–1363` delegate to `ext.movieDetail`, and the compatibility exports
+remain at `app.js:2067–2069`.
+
+**Load order / packaging:** `index.html` loads `movie-detail.js` exactly once at
+line 29, after `catalog-cards.js` (line 28) and before `app.js` (line 30), as a
+deferred classic script. `tests/setup.js` requires it exactly once at line 109,
+after `catalog-cards.js` (line 108) and before `app.js` (line 110).
+`package.json` lint/coverage, the Docker static `COPY` list (line 13), and the
+release static archive (line 56) include `movie-detail.js` exactly once.
+`tests/player.test.js` adds movieDetail registration/adapter delegation, hero
+content/formatting/bounds/poster/favorite/share regressions, people ordering/cap/
+safe-photo/fallback/empty-state regressions, fallback mark picker state/labels/
+notes/callback regressions, route composition/watch-focus regressions, and
+static loading/packaging checks. `tests/catalog.test.js` extends its exact
+feature-script sequence assertion so `movie-detail.js` immediately follows
+`catalog-cards.js` and precedes `app.js` in both `index.html` and
+`tests/setup.js`, and checks the lint, coverage, Docker and release lists contain
+it exactly once. `tests/account.test.js` keeps `movieDetail` in the shared
+feature registry/order inventory and still asserts every feature loads before
+`app.js`.
 
 ### `crypto.js` (230 lines) — end-to-end encryption primitives
 No DOM, no network; unit-tested in Node. Exposes `window.TreviewerCrypto`.
@@ -872,24 +955,25 @@ Brand mark + favicon used via CSS `mask` and `link rel="icon"`.
 
 ### `Dockerfile` + `docker/default.conf.template`
 - Image: `nginx-unprivileged:1.30.8-alpine`, runs as UID 101, port 8080, healthcheck on `/`.
-- The single static-asset `COPY` line copies **18 files**: `index.html`, `app.js`,
+- The single static-asset `COPY` line copies **19 files**: `index.html`, `app.js`,
   `auth.js`, `comments.js`, `config.js`, `crypto.js`, `profile.js`, `messenger.js`,
   `player.js`, `account-tabs.js`, `account-shell.js`, `genre-collections.js`,
-  `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, `styles.css`,
-  `logo.svg`, plus the nginx template.
+  `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`,
+  `catalog-cards.js`, `movie-detail.js`, `styles.css`, `logo.svg`, plus the
+  nginx template.
 - `API_UPSTREAM` env var (default `http://host.docker.internal:9999`) is substituted into the nginx template.
 - nginx config: SPA fallback to `index.html`, security headers, `/api/` and `/health` proxying, and a special unbuffered `location = /api/v1/me/events` for SSE.
 
 `.dockerignore` excludes tests, docs, node_modules, CI files from the image.
 
 ### `tests/` — node:test + jsdom
-- `setup.js`: builds a JSDOM from the real `index.html` (scripts stripped), stubs `fetch` via `mockApi`, loads the real scripts in page order: `config.js`, `crypto.js`, `profile.js`, `messenger.js`, `auth.js`, `comments.js`, `player.js`, `account-tabs.js`, `account-shell.js`, `genre-collections.js`, `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, then `app.js`. Exports `app`, `window`, `document`, `ORIGIN`, `json`, `mockApi`, `resetApi`, `calls`, `flush`, `waitFor`.
+- `setup.js`: builds a JSDOM from the real `index.html` (scripts stripped), stubs `fetch` via `mockApi`, loads the real scripts in page order: `config.js`, `crypto.js`, `profile.js`, `messenger.js`, `auth.js`, `comments.js`, `player.js`, `account-tabs.js`, `account-shell.js`, `genre-collections.js`, `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, `movie-detail.js`, then `app.js`. Exports `app`, `window`, `document`, `ORIGIN`, `json`, `mockApi`, `resetApi`, `calls`, `flush`, `waitFor`.
 - `comments.test.js` — 19 tests: feature registration and the `render`/`validate` contract; script and harness load order; root/reply rendering with ownership-sensitive actions, reply ordering and the two-visible-replies reveal; guest prompt through the real auth adapter; 1/300-Unicode validation, control-character stripping and counters; successful root/reply/edit/delete requests and DOM changes; API failures preserving errors, text and re-enabled controls; comments-fetch failure still rendering the movie with the empty state; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY` and the release archive.
 - `auth.test.js` — 7 tests: feature registration and public `open`; opening through the real `#auth-button` adapter and switching via `.auth-switch button`; username/password/display-name validation with no requests; successful login contract, session, `login` event, modal close, social and route refresh; successful registration → login transition; API error display and submit re-enable; and static packaging checks for script order, CI scripts, Docker and the release archive.
 - `api.test.js` — API client, CSRF/cookie headers, error mapping, stale session restore.
-- `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape; the `catalogControls` contract and search/filter behavior: registration, sanitization/max-length/space preservation, debounce scheduling, immediate submit, page reset, search delegation and heading focus; every filter group/option/label, numeric boundaries, chip add/remove/duplicate/20-item cap, apply, and full reset retaining page size. Also the `catalogPage` composition contract: single registration and route delegation through the app adapter with injected form adapters, exact Russian DOM before health/search, loading skeletons and awaited search/`skipHealth`, cleanup order, page-size select/stepper values/boundaries/status/page reset/search delegation without new persistence, and both grid/list transitions with class/state/preview positioning/localStorage/`aria-pressed`. Also the `catalogSearch` execution contract: registration and app adapters; search parameter/query generation and order, URL encoding, `auth:false`, filter validation/error paths; cache hit/miss/key/invalid-data/invalidation and debounce cancellation; abort/stale/route-transition guards; results DOM/order/count and preview integration through injected adapters; page fetch behavior and pagination boundaries/reset/delegation. Plus the genre-collections contract/routes: index/detail aliases, encoded and malformed genres, unknown/invalid genre handling, titles/navigation, exact `GET /api/v1/movies/collections?genre=` with `auth:false` and an abort signal, loading/empty/error/retry, provider order/100-film cap/no pagination, no client cache/fresh refetch, late success/failure and route-switch abort guards, movie-card navigation, and static packaging/load-order assertions for `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, and `genre-collections.js`.
-- `player.test.js` — 11 tests: feature registration and the `render` contract through both `ext.player` and the `app.createPlayerSection` adapter; automatic movie-page placement under the detail hero; exact `GET /api/v1/movies/:id/player` path with `auth:false` and no logout on 401; trusted origin acceptance plus malformed/non-HTTP(S)/untrusted rejection; all iframe security attributes and cleaned title; loading/failure classes and invalid-ID behavior; the Russian load fallback; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY`, and the release archive.
-- `account.test.js` — account shell/`accountShell` contract and `render`/`renderTab` behavior; signed-out account route with no account API call; authenticated shell, `/api/v1/me` refresh, display-name/cache/header update and stale account/page guards; tab selection/dispatch, profile review precedence and list adapters; display-name validation/update/API failure/control recovery; password length/UTF-8 validation, exact payload, `password-changed`, field clearing/error/control recovery; delete modal open/cancel, exact request/payload, sign-out/redirect/toast, API failure and control state. Also the account tab/`accountTabs` contract and app-adapter compatibility; favorites request/state update, alias merging, same-title distinct films, empty/error/stale behavior; marks grouping with multiple saved aliases, canonical title/ID fallback, deletion of all grouped IDs, 404/retry and account/target guards; friends heading on/off, fallback name/avatar, safe links, remove failure/success, message eligibility and `compose`; and static packaging for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY` and the release archive, including `account-shell.js` once after `account-tabs.js` and before `app.js`; the shared feature registry/order inventory also includes `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, and `catalog-cards.js` once after `genre-collections.js` and before `app.js`.
+- `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape; the `catalogControls` contract and search/filter behavior: registration, sanitization/max-length/space preservation, debounce scheduling, immediate submit, page reset, search delegation and heading focus; every filter group/option/label, numeric boundaries, chip add/remove/duplicate/20-item cap, apply, and full reset retaining page size. Also the `catalogPage` composition contract: single registration and route delegation through the app adapter with injected form adapters, exact Russian DOM before health/search, loading skeletons and awaited search/`skipHealth`, cleanup order, page-size select/stepper values/boundaries/status/page reset/search delegation without new persistence, and both grid/list transitions with class/state/preview positioning/localStorage/`aria-pressed`. Also the `catalogSearch` execution contract: registration and app adapters; search parameter/query generation and order, URL encoding, `auth:false`, filter validation/error paths; cache hit/miss/key/invalid-data/invalidation and debounce cancellation; abort/stale/route-transition guards; results DOM/order/count and preview integration through injected adapters; page fetch behavior and pagination boundaries/reset/delegation. Plus the genre-collections contract/routes: index/detail aliases, encoded and malformed genres, unknown/invalid genre handling, titles/navigation, exact `GET /api/v1/movies/collections?genre=` with `auth:false` and an abort signal, loading/empty/error/retry, provider order/100-film cap/no pagination, no client cache/fresh refetch, late success/failure and route-switch abort guards, movie-card navigation, and static packaging/load-order assertions for `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, `movie-detail.js`, and `genre-collections.js`.
+- `player.test.js` — player feature registration and the `render` contract through both `ext.player` and the `app.createPlayerSection` adapter; automatic movie-page placement under the detail hero; exact `GET /api/v1/movies/:id/player` path with `auth:false` and no logout on 401; trusted origin acceptance plus malformed/non-HTTP(S)/untrusted rejection; all iframe security attributes and cleaned title; loading/failure classes and invalid-ID behavior; the Russian load fallback; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY`, and the release archive. It also covers the `movieDetail` feature registration/adapter delegation, hero title/alternative/metadata/ratings/description/poster bounds and favorite/share/profile integration, people ordering/18-person cap/safe photos/fallbacks/empty state, fallback mark picker state/labels/signed-in and guest notes/callbacks, movie route composition and watch focus, and `movie-detail.js` loading/packaging exactly once before `app.js`.
+- `account.test.js` — account shell/`accountShell` contract and `render`/`renderTab` behavior; signed-out account route with no account API call; authenticated shell, `/api/v1/me` refresh, display-name/cache/header update and stale account/page guards; tab selection/dispatch, profile review precedence and list adapters; display-name validation/update/API failure/control recovery; password length/UTF-8 validation, exact payload, `password-changed`, field clearing/error/control recovery; delete modal open/cancel, exact request/payload, sign-out/redirect/toast, API failure and control state. Also the account tab/`accountTabs` contract and app-adapter compatibility; favorites request/state update, alias merging, same-title distinct films, empty/error/stale behavior; marks grouping with multiple saved aliases, canonical title/ID fallback, deletion of all grouped IDs, 404/retry and account/target guards; friends heading on/off, fallback name/avatar, safe links, remove failure/success, message eligibility and `compose`; and static packaging for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY` and the release archive, including `account-shell.js` once after `account-tabs.js` and before `app.js`; the shared feature registry/order inventory also includes `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, and `movie-detail.js` once after `genre-collections.js` and before `app.js`.
 - `crypto.test.js` — key agreement, AAD/authentication, tampering, password re-wrap, payload normalization, vault.
 - `helpers.test.js` — config validation, text/id/url helpers, routing, filter/comment validation.
 - `notifications.test.js` — notification stack cap, tag rendering, review average, tag save payload.
@@ -903,8 +987,8 @@ Add tests here; the test harness loads the real files, so exports in `app.js:...
   `node --check auth.js`, `node --check comments.js`, `node --check player.js`,
   `node --check account-tabs.js`, `node --check account-shell.js`,
   `node --check genre-collections.js`, `node --check catalog-controls.js`,
-  `node --check catalog-page.js`, `node --check catalog-search.js`, and
-  `node --check catalog-cards.js`;
+  `node --check catalog-page.js`, `node --check catalog-search.js`,
+  `node --check catalog-cards.js`, and `node --check movie-detail.js`;
   the coverage script contains `--test-coverage-include=auth.js`,
   `--test-coverage-include=comments.js`, `--test-coverage-include=player.js`,
   `--test-coverage-include=account-tabs.js`,
@@ -912,14 +996,16 @@ Add tests here; the test harness loads the real files, so exports in `app.js:...
   `--test-coverage-include=genre-collections.js`,
   `--test-coverage-include=catalog-controls.js`,
   `--test-coverage-include=catalog-page.js`,
-  `--test-coverage-include=catalog-search.js`, and
-  `--test-coverage-include=catalog-cards.js`, so all feature modules are
+  `--test-coverage-include=catalog-search.js`,
+  `--test-coverage-include=catalog-cards.js`, and
+  `--test-coverage-include=movie-detail.js`, so all feature modules are
   gated exactly like the core.
 - `release.yml`: on `main` push or manual; runs CI, builds the Docker image,
   smoke-tests it, packages the static tarball (including `auth.js`,
   `comments.js`, `player.js`, `account-tabs.js`, `account-shell.js`,
-  `genre-collections.js`, `catalog-controls.js`, `catalog-page.js`, and
-  `catalog-search.js`), and publishes GitHub Release `v1.0.<run_number>`.
+  `genre-collections.js`, `catalog-controls.js`, `catalog-page.js`,
+  `catalog-search.js`, `catalog-cards.js`, and `movie-detail.js`), and publishes
+  GitHub Release `v1.0.<run_number>`.
 
 ### `.agents/skills/`
 Agent tooling/instructions only. **Not part of the shipped app**; ignore when editing runtime code.
@@ -930,20 +1016,20 @@ Agent tooling/instructions only. **Not part of the shipped app**; ignore when ed
 
 | Hash | `kind` | Rendered by | Auth |
 | --- | --- | --- | --- |
-| `#/` | `catalog` | `renderCatalog` adapter (`app.js:1065`) → `ext.catalogPage.render` (`catalog-page.js:46`) | public |
-| `#/collections` | `collections` | `renderCollections` adapter (`app.js:1034`) → `ext.genreCollections.renderCollections` (`genre-collections.js:326`) | public |
-| `#/collections/<genre>` | collection | `renderCollection` adapter (`app.js:1058`) → `ext.genreCollections.renderCollection` (`genre-collections.js:553`) | public |
+| `#/` | `catalog` | `renderCatalog` adapter (`app.js:1063`) → `ext.catalogPage.render` (`catalog-page.js:46`) | public |
+| `#/collections` | `collections` | `renderCollections` adapter (`app.js:1032`) → `ext.genreCollections.renderCollections` (`genre-collections.js:326`) | public |
+| `#/collections/<genre>` | collection | `renderCollection` adapter (`app.js:1056`) → `ext.genreCollections.renderCollection` (`genre-collections.js:553`) | public |
 | `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; aliases and encoding handled by `ext.genreCollections.matchRoute` (`genre-collections.js:125`) | public |
-| `#/movie/<id>` | `movie` | `renderMovie` (`app.js:1211`) | public |
+| `#/movie/<id>` | `movie` | `renderMovie` (`app.js:1211`) composes `ext.movieDetail`, `ext.player`, `ext.profile`, and `ext.comments` | public |
 | `#/movie/<id>/watch` | `movie` (+`watch`) | `renderMovie`, scrolls/focuses the `ext.player` section | public |
 | `#/user/<id>` | `user` | `ext.profile.renderUser` (`profile.js:188`) | public |
-| `#/profile` | `profile` | `renderAccount` adapter (`app.js:2498`) → `ext.accountShell.render` → profile tab | required |
+| `#/profile` | `profile` | `renderAccount` adapter (`app.js:1838`) → `ext.accountShell.render` → profile tab | required |
 | `#/favorites` | `favorites` | `renderAccount` adapter → `ext.accountShell.render` → favorites list | required |
 | `#/friends` | `friends` | `renderAccount` adapter → `ext.accountShell.render` → friends list | required |
 | `#/messages` | `messages` | `ext.messenger.renderMessages` (`messenger.js:1186`) | session + key |
 | `#/messages/<id>` | `messages` | same, opens conversation `<id>` | session + key |
 
-`currentRoute()` (`app.js:839`) first delegates to
+`currentRoute()` (`app.js:837`) first delegates to
 `ext.genreCollections.matchRoute`, then parses `ID_ROUTES` and `STATIC_ROUTES`;
 anything unknown falls back to the catalog.
 
@@ -951,7 +1037,7 @@ anything unknown falls back to the catalog.
 
 ## 5. State, events, persistence
 
-**In-memory `state` (`app.js:97`):** `user`, `theme`, `catalogView`, `filters`
+**In-memory `state` (`app.js:95`):** `user`, `theme`, `catalogView`, `filters`
 (query/page/limit/year/rating/type/sort/genre/country), `favorites` (Set),
 `marks` (Map), search abort/timer/request-id, `accountTab`, `socialPages`,
 catalog cache.
@@ -1020,19 +1106,19 @@ README's endpoint table is the canonical high-level list.
 
 | Task | Start here |
 | --- | --- |
-| Add/adjust a route | `currentRoute` (`app.js:839`), `titleForRoute` (`873`), `navigate` (`881`), `ROUTE_TITLES` (`864`) |
-| Catalog search form, filter panel, chips, reset | `catalog-controls.js` `createCatalogSearch` (`24`), `createFilters` (`129`), `filterInput` (`365`), `cleanNumericInput` (`394`), `chipsSelect` (`430`), `resetFilters` (`578`); adapters `app.js:1001–1015`; `tests/catalog.test.js` |
-| Catalog page composition/page size/view controls | `catalog-page.js` `render` (`46`), `createCatalogPageSize` (`157`), `createCatalogViewToggle` (`209`); adapter `renderCatalog` (`app.js:1065`); shared `createSkeletons` (`app.js:1069–1083`); `tests/catalog.test.js` |
+| Add/adjust a route | `currentRoute` (`app.js:837`), `titleForRoute` (`871`), `navigate` (`879`), `ROUTE_TITLES` (`862`) |
+| Catalog search form, filter panel, chips, reset | `catalog-controls.js` `createCatalogSearch` (`24`), `createFilters` (`129`), `filterInput` (`365`), `cleanNumericInput` (`394`), `chipsSelect` (`430`), `resetFilters` (`578`); adapters `app.js:1003–1013`; `tests/catalog.test.js` |
+| Catalog page composition/page size/view controls | `catalog-page.js` `render` (`46`), `createCatalogPageSize` (`157`), `createCatalogViewToggle` (`209`); adapter `renderCatalog` (`app.js:1063`); shared `createSkeletons` (`app.js:1067–1083`); `tests/catalog.test.js` |
 | Catalog search execution/API/cache/pagination | `catalog-search.js` `buildSearchParams` (`91`), `searchMovies` (`160`), cache helpers (`202`/`217`), `fetchCatalogPage` (`265`), `renderSearchResults` (`343`), `renderPagination` (`433`); adapters `searchMovies`/`validateSearchFilters`/`renderSearchResults` (`app.js:1123–1133`) |
 | Catalog results/preview/cards | `catalog-search.js` `renderSearchResults` (`343`); `catalog-cards.js` `openCatalogPreview`, `posterElement`, `createMovieCard`; app adapters at `app.js:1088–1154` |
 | Missing catalog fields or posters | `catalog-search.js` `isCompleteCatalogMovie` (`326`); `app.js` `posterUrls` (`1108`); `catalog-cards.js` poster render/fallback; `tests/catalog.test.js` |
-| Genre collections | `genre-collections.js` `matchRoute` (`125`), `titleForRoute` (`157`), `renderCollections` (`326`), `buildCollectionParams` (`416`), `fetchCollection` (`424`), `normalizeCollectionMovies` (`433`), `renderCollectionResults` (`465`), `renderCollectionError` (`502`), `renderCollection` (`553`); adapters `app.js:1022–1058`; `tests/catalog.test.js` |
-| Movie page layout/content | `renderMovie` (`app.js:1211`), `createDetailHero` (`app.js:1353`), `createPeople` (`app.js:1571`) |
-| Player blank/untrusted | `player.js` `render` (`25`), `fetchPlayerUrl` (`58`), `createPlayerFrame` (`79`), `loadPlayer` (`93`); adapter `createPlayerSection` (`app.js:2026–2028`); `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
-| Comments/replies/edit/delete | `comments.js` `render` (`28`), `buildCommentTree` (`152`), `createCommentThread` (`178`), `openReplyForm` (`211`), `createCommentForm` (`296`), `validate` (`379`), `editComment` (`447`), `deleteComment` (`510`); adapter `validateComment` (`app.js:2021–2024`); `tests/comments.test.js` |
-| Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`app.js:2215–2217`); `restoreSession` (`698`), `setSession` (`656`), `signOut` (`674`); call sites in `requireAuth` (`724`, callback `734`), header (`739`, callback `759`), comments guest prompt (`comments.js:62`), mobile guard (`app.js:2353`); `tests/auth.test.js` |
-| Favorites/marks/friends | `account-tabs.js` `renderFavorites` (`27`), `renderMarks` (`54`), `removeMarks` (`105`), `renderFriends` (`133`), `openFriendMessage` (`197`); adapters `renderFavoritesTab` (`app.js:2263`), `renderMarksTab` (`app.js:2267`), `renderFriendsTab` (`app.js:2271`); dispatch `ext.accountShell.renderTab` (`account-shell.js:214–254`); `tests/account.test.js` |
-| Account shell/profile settings/delete | `account-shell.js` `render` (`35`), `renderTab` (`214`), `createProfileTab` (`256`), `openDeleteAccountModal` (`588`); adapter `renderAccount` (`app.js:2257–2261`); `tests/account.test.js` |
+| Genre collections | `genre-collections.js` `matchRoute` (`125`), `titleForRoute` (`157`), `renderCollections` (`326`), `buildCollectionParams` (`416`), `fetchCollection` (`424`), `normalizeCollectionMovies` (`433`), `renderCollectionResults` (`465`), `renderCollectionError` (`502`), `renderCollection` (`553`); adapters `app.js:1020–1056`; `tests/catalog.test.js` |
+| Movie page layout/content | `renderMovie` (`app.js:1211`) owns route/API composition and placement; `movie-detail.js` `createDetailHero` (`28`), `createPeople` (`244`), `createMarkSection` (`367`); app adapters `app.js:1353–1363`; `tests/player.test.js` |
+| Player blank/untrusted | `player.js` `render` (`25`), `fetchPlayerUrl` (`58`), `createPlayerFrame` (`79`), `loadPlayer` (`93`); adapter `createPlayerSection` (`app.js:1607–1609`); `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
+| Comments/replies/edit/delete | `comments.js` `render` (`28`), `buildCommentTree` (`152`), `createCommentThread` (`178`), `openReplyForm` (`211`), `createCommentForm` (`296`), `validate` (`379`), `editComment` (`447`), `deleteComment` (`510`); adapter `validateComment` (`app.js:1602–1605`); `tests/comments.test.js` |
+| Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`app.js:1796–1798`); `restoreSession` (`696`), `setSession` (`654`), `signOut` (`672`); call sites in `requireAuth` (`722`, callback `732`), header (`737`, callback `757`), comments guest prompt (`comments.js:62`), mobile guard (`app.js:1934`); `tests/auth.test.js` |
+| Favorites/marks/friends | `account-tabs.js` `renderFavorites` (`27`), `renderMarks` (`54`), `removeMarks` (`105`), `renderFriends` (`133`), `openFriendMessage` (`197`); adapters `renderFavoritesTab` (`app.js:1844`), `renderMarksTab` (`app.js:1848`), `renderFriendsTab` (`app.js:1852`); dispatch `ext.accountShell.renderTab` (`account-shell.js:214–254`); `tests/account.test.js` |
+| Account shell/profile settings/delete | `account-shell.js` `render` (`35`), `renderTab` (`214`), `createProfileTab` (`256`), `openDeleteAccountModal` (`588`); adapter `renderAccount` (`app.js:1838–1842`); `tests/account.test.js` |
 | Profile page/settings/avatar | `profile.js`; `renderUser` (`188`), `createSettingsPanel` (`677`) |
 | Reviews/tags | `profile.js`; `createReviewSection` (`311`), `createTagSection` (`442`), `renderMyReviews` (`718`) |
 | Messaging/keys/notifications/share | `messenger.js`; keys 75–268, realtime 332–684, notifications 685–890, share 1299–1400 |
@@ -1052,21 +1138,23 @@ README's endpoint table is the canonical high-level list.
 - Feature modules must not depend on each other; communicate through `core` (`api`, `node`, `state`, events) and `ext` only where app.js already does.
 - `app.js` must not duplicate feature implementations. The auth modal lives only
   in `auth.js`, the comments UI lives only in `comments.js`, the player
-  section/security logic lives only in `player.js`, the favorites/fallback
-  marks/friends lists live only in `account-tabs.js`, the account page
-  shell/profile settings/deletion flow lives only in `account-shell.js`, the
-  genre collection routes/fetch/render/abort logic lives only in
-  `genre-collections.js`, the catalog search form, filter panel, numeric/chip
-  inputs and base reset live only in `catalog-controls.js`, catalog page
-  composition, page-size controls and the grid/list view toggle live only in
+  section/security logic lives only in `player.js`, the movie-detail hero,
+  people, and fallback mark picker live only in `movie-detail.js`, the
+  favorites/fallback marks/friends lists live only in `account-tabs.js`, the
+  account page shell/profile settings/deletion flow lives only in
+  `account-shell.js`, the genre collection routes/fetch/render/abort logic lives
+  only in `genre-collections.js`, the catalog search form, filter panel,
+  numeric/chip inputs and base reset live only in `catalog-controls.js`, catalog
+  page composition, page-size controls and the grid/list view toggle live only in
   `catalog-page.js`, and catalog filter validation, API/request construction,
   cache, page fetching, results and pagination live only in
   `catalog-search.js`. `openAuthModal` is an adapter; the comments guest
   prompt receives it through `core`, and all header/mobile call sites keep
   calling that adapter. `validateComment` is only a thin adapter to
   `ext.comments.validate`; `createPlayerSection` is only a compatibility adapter
-  to `ext.player.render`; `renderFavoritesTab`, `renderMarksTab`, and
-  `renderFriendsTab` are compatibility adapters to `ext.accountTabs`;
+  to `ext.player.render`; `createDetailHero`/`createPeople`/`createMarkSection`
+  are thin adapters to `ext.movieDetail`; `renderFavoritesTab`, `renderMarksTab`,
+  and `renderFriendsTab` are compatibility adapters to `ext.accountTabs`;
   `renderAccount` is only the route adapter to `ext.accountShell.render`;
   `renderCollections`/`renderCollection` plus the collection helper exports are
   thin adapters to `ext.genreCollections`; `createCatalogSearch`,
@@ -1074,19 +1162,22 @@ README's endpoint table is the canonical high-level list.
   `ext.catalogControls`; `renderCatalog` is the route adapter to
   `ext.catalogPage.render`; and `searchMovies`, `validateSearchFilters`, and
   `renderSearchResults` are thin adapters to `ext.catalogSearch`. `app.js`
-  still owns global hash parsing, collection route dispatch/titles,
-  route-exit cancellation, inline previews, movie cards/posters, the shared
-  `createSkeletons` helper, movie-page placement and watch-route focus. Tab
+  still owns global hash parsing, collection route dispatch/titles, movie route
+  ownership and `renderMovie` composition, route-exit cancellation, inline
+  previews, movie cards/posters, the shared `createSkeletons` helper,
+  player/profile/comments placement, watch-route focus, and social state. Tab
   dispatch and the profile-review precedence on the marks tab live in
-  `account-shell.js`.
+  `account-shell.js`. The movie-detail extraction is presentation-only; it did
+  not move API calls, routing, or social persistence.
 - `npm run lint` is only a syntax check (`node --check`), not a linter — still run it after edits.
 - Tests load the real scripts; after changing `app.js` exports (`module.exports` at the bottom), confirm `tests/` imports still resolve.
 - Hash routing + `setMain` means an async render must re-check `currentRoute()` before mutating the DOM to avoid writing into a stale page (see `renderMovie`).
 - `profile.js`, `messenger.js`, `auth.js`, `comments.js`, `player.js`,
   `account-tabs.js`, `account-shell.js`, `genre-collections.js`,
-  `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, and `catalog-cards.js` are loaded
-  **before** `app.js`; if you reference `core` at module top level it will be
-  undefined. Use the `feature(core)` factory and hooks.
+  `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`,
+  `catalog-cards.js`, and `movie-detail.js` are loaded **before** `app.js`; if
+  you reference `core` at module top level it will be undefined. Use the
+  `feature(core)` factory and hooks.
 
 ## 10. Agent workflow
 
@@ -1100,7 +1191,7 @@ README's endpoint table is the canonical high-level list.
 - Check earlier unresolved issues against the current branch before
   marking them resolved. Record which tests actually ran and their outcome.
 
-## 11. Follow-up decomposition roadmap (after phase 11)
+## 11. Follow-up decomposition roadmap (after phase 12)
 
 Phase 1 extracted the self-contained auth modal. Phase 2 extracted the movie
 comments UI into `comments.js`. Phase 3 extracted the movie player into
@@ -1120,11 +1211,21 @@ guards, the visible-page cache, page fetching, results and pagination into
 `searchMovies`/`validateSearchFilters`/`renderSearchResults` adapters and the shared
 `createSkeletons` helper in `app.js`. Phase 11 extracted inline previews, cards
 and poster rendering into `catalog-cards.js`, leaving route ownership and thin adapters in
-`app.js`. The measured `app.js` size is now 2,517 lines, down 660 lines from the
-phase-9 base of 3,177 lines. The next sizeable self-contained area to evaluate
-is movie detail presentation (`renderMovie` and its hero/people/mark-section
-builders, currently around `app.js:1211–1782`); keep route ownership and shared
-social state in `app.js` unless a clear injected contract allows safe extraction.
+`app.js`. Phase 12 is a bounded **presentation-only** extraction: only
+`createDetailHero`, `createPeople`, `createMarkSection`, and their private
+presentation helpers moved to `movie-detail.js`; `app.js` retains movie route
+ownership, `renderMovie` orchestration, movie/comment API calls, the route/stale
+guard, player/comments/profile placement, watch focus, social state, and the
+three thin adapters. The measured `app.js` size is now 2,107 lines, down 410
+lines from the phase-11 base of 2,517 (~16.3%); this does not mean the app is
+fully decomposed.
+
+The remaining sizeable candidates for separate bounded phases are the modal
+infrastructure, the session/API boundary, and the social-state/`renderMovie`
+orchestration boundary; shared helpers such as `posterUrls`, `createSkeletons`,
+and `posterElement`/`createMovieCard` adapters should only move with a clear
+injected contract. This map records source layout and static packaging only; it
+does not assert that lint, coverage, Docker, or release checks have been run.
 
 Each extraction should keep the `TREVIEWER_FEATURES` + frozen `core` contract,
 add the module before `app.js` in `index.html` and `tests/setup.js`, and update
