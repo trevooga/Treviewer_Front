@@ -1331,7 +1331,7 @@ test("genre tiles navigate with encoded collection hashes and the back link retu
     assert.equal(collectionRequests().length, requestsBeforeBack);
 });
 
-test("catalog-controls.js and genre-collections.js are packaged and loaded exactly once after dependencies and before app.js", () => {
+test("genre-collections.js, catalog-controls.js and catalog-page.js are packaged and loaded exactly once after dependencies and before app.js", () => {
     const featureScripts = [
         "profile.js",
         "messenger.js",
@@ -1342,6 +1342,7 @@ test("catalog-controls.js and genre-collections.js are packaged and loaded exact
         "account-shell.js",
         "genre-collections.js",
         "catalog-controls.js",
+        "catalog-page.js",
     ];
 
     const scripts = htmlScriptEntries(readProjectFile("index.html")).filter(
@@ -1349,37 +1350,77 @@ test("catalog-controls.js and genre-collections.js are packaged and loaded exact
     );
     const scriptSources = scripts.map(({ src }) => src);
     const genreIndex = scriptSources.indexOf("genre-collections.js");
-    const catalogIndex = scriptSources.indexOf("catalog-controls.js");
+    const catalogControlsIndex = scriptSources.indexOf("catalog-controls.js");
+    const catalogPageIndex = scriptSources.indexOf("catalog-page.js");
     const appIndex = scriptSources.indexOf("app.js");
+    const catalogPageScript = scripts.find(
+        ({ src }) => src === "catalog-page.js"
+    );
+
+    assert.ok(catalogPageScript, "index.html must load catalog-page.js");
+    assert.match(
+        catalogPageScript.attrs,
+        /\bdefer\b/i,
+        "catalog-page.js must use deferred execution in index.html"
+    );
+    assert.doesNotMatch(
+        catalogPageScript.attrs,
+        /\basync\b/i,
+        "catalog-page.js must not use async loading in index.html"
+    );
+    assert.doesNotMatch(
+        catalogPageScript.attrs,
+        /\btype\s*=\s*["']module["']/i,
+        "catalog-page.js must stay a classic deferred script in index.html"
+    );
+    assert.deepEqual(
+        scriptSources.slice(catalogControlsIndex, appIndex + 1),
+        ["catalog-controls.js", "catalog-page.js", "app.js"],
+        "index.html must load catalog-controls.js, catalog-page.js and app.js in this exact order"
+    );
 
     assert.equal(countToken(scriptSources, "genre-collections.js"), 1);
     assert.equal(countToken(scriptSources, "catalog-controls.js"), 1);
+    assert.equal(countToken(scriptSources, "catalog-page.js"), 1);
     assert.equal(countToken(scriptSources, "app.js"), 1);
     assert.equal(
-        catalogIndex,
+        catalogControlsIndex,
         genreIndex + 1,
         "catalog-controls.js must immediately follow genre-collections.js in index.html"
     );
     assert.equal(
+        catalogPageIndex,
+        catalogControlsIndex + 1,
+        "catalog-page.js must immediately follow catalog-controls.js in index.html"
+    );
+    assert.equal(
         appIndex,
-        catalogIndex + 1,
-        "app.js must immediately follow catalog-controls.js in index.html"
+        catalogPageIndex + 1,
+        "app.js must immediately follow catalog-page.js in index.html"
     );
     assert.ok(
         genreIndex > scriptSources.indexOf("account-shell.js"),
         "genre-collections.js must load after account-shell.js in index.html"
     );
     assert.ok(
-        catalogIndex > scriptSources.indexOf("genre-collections.js"),
+        catalogControlsIndex > scriptSources.indexOf("genre-collections.js"),
         "catalog-controls.js must load after genre-collections.js in index.html"
+    );
+    assert.ok(
+        catalogPageIndex > catalogControlsIndex,
+        "catalog-page.js must load after catalog-controls.js in index.html"
     );
     assert.ok(
         appIndex > genreIndex,
         "genre-collections.js must load before app.js in index.html"
     );
     assert.ok(
-        appIndex > catalogIndex,
+        appIndex > catalogControlsIndex,
         "catalog-controls.js must load before app.js in index.html"
+    );
+    assert.ok(
+        appIndex > catalogPageIndex,
+        "catalog-page.js must load before app.js in index.html"
     );
     for (const script of scripts) {
         assert.match(
@@ -1409,37 +1450,58 @@ test("catalog-controls.js and genre-collections.js are packaged and loaded exact
 
     const loaded = testLoaderEntries(readProjectFile("tests/setup.js"));
     const loadedGenreIndex = loaded.indexOf("genre-collections.js");
-    const loadedCatalogIndex = loaded.indexOf("catalog-controls.js");
+    const loadedCatalogControlsIndex = loaded.indexOf("catalog-controls.js");
+    const loadedCatalogPageIndex = loaded.indexOf("catalog-page.js");
     const loadedAppIndex = loaded.indexOf("app.js");
+
+    assert.deepEqual(
+        loaded.slice(loadedCatalogControlsIndex, loadedAppIndex + 1),
+        ["catalog-controls.js", "catalog-page.js", "app.js"],
+        "the test harness must load catalog-controls.js, catalog-page.js and app.js in this exact order"
+    );
 
     assert.equal(countToken(loaded, "genre-collections.js"), 1);
     assert.equal(countToken(loaded, "catalog-controls.js"), 1);
+    assert.equal(countToken(loaded, "catalog-page.js"), 1);
     assert.equal(countToken(loaded, "app.js"), 1);
     assert.equal(
-        loadedCatalogIndex,
+        loadedCatalogControlsIndex,
         loadedGenreIndex + 1,
         "catalog-controls.js must immediately follow genre-collections.js in the test harness"
     );
     assert.equal(
+        loadedCatalogPageIndex,
+        loadedCatalogControlsIndex + 1,
+        "catalog-page.js must immediately follow catalog-controls.js in the test harness"
+    );
+    assert.equal(
         loadedAppIndex,
-        loadedCatalogIndex + 1,
-        "app.js must immediately follow catalog-controls.js in the test harness"
+        loadedCatalogPageIndex + 1,
+        "app.js must immediately follow catalog-page.js in the test harness"
     );
     assert.ok(
         loadedGenreIndex > loaded.indexOf("account-shell.js"),
         "genre-collections.js must load after account-shell.js in the test harness"
     );
     assert.ok(
-        loadedCatalogIndex > loaded.indexOf("genre-collections.js"),
+        loadedCatalogControlsIndex > loaded.indexOf("genre-collections.js"),
         "catalog-controls.js must load after genre-collections.js in the test harness"
+    );
+    assert.ok(
+        loadedCatalogPageIndex > loadedCatalogControlsIndex,
+        "catalog-page.js must load after catalog-controls.js in the test harness"
     );
     assert.ok(
         loadedAppIndex > loadedGenreIndex,
         "genre-collections.js must load before app.js in the test harness"
     );
     assert.ok(
-        loadedAppIndex > loadedCatalogIndex,
+        loadedAppIndex > loadedCatalogControlsIndex,
         "catalog-controls.js must load before app.js in the test harness"
+    );
+    assert.ok(
+        loadedAppIndex > loadedCatalogPageIndex,
+        "catalog-page.js must load before app.js in the test harness"
     );
     for (const name of featureScripts) {
         assert.equal(
@@ -1468,6 +1530,8 @@ test("catalog-controls.js and genre-collections.js are packaged and loaded exact
     assert.equal(countToken(coverageTargets, "genre-collections.js"), 1);
     assert.equal(countToken(lintTargets, "catalog-controls.js"), 1);
     assert.equal(countToken(coverageTargets, "catalog-controls.js"), 1);
+    assert.equal(countToken(lintTargets, "catalog-page.js"), 1);
+    assert.equal(countToken(coverageTargets, "catalog-page.js"), 1);
 
     for (const name of featureScripts) {
         assert.equal(
@@ -1489,7 +1553,12 @@ test("catalog-controls.js and genre-collections.js are packaged and loaded exact
 
     assert.equal(countToken(dockerSources, "genre-collections.js"), 1);
     assert.equal(countToken(dockerSources, "catalog-controls.js"), 1);
-    assert.ok(dockerSources.includes("app.js"));
+    assert.equal(countToken(dockerSources, "catalog-page.js"), 1);
+    assert.equal(
+        countToken(dockerSources, "app.js"),
+        1,
+        "app.js must appear exactly once in the Docker static COPY list"
+    );
     assert.equal(
         releaseArchives.length,
         1,
@@ -1503,7 +1572,15 @@ test("catalog-controls.js and genre-collections.js are packaged and loaded exact
         countToken(releaseArchives[0].sources, "catalog-controls.js"),
         1
     );
-    assert.ok(releaseArchives[0].sources.includes("app.js"));
+    assert.equal(
+        countToken(releaseArchives[0].sources, "catalog-page.js"),
+        1
+    );
+    assert.equal(
+        countToken(releaseArchives[0].sources, "app.js"),
+        1,
+        "app.js must appear exactly once in the release static archive"
+    );
 
     for (const name of featureScripts) {
         assert.equal(
@@ -2364,4 +2441,930 @@ test("resetting filters keeps the page size, restores every other default and re
     assert.equal(url.searchParams.has("year_from"), false);
     assert.equal(url.searchParams.has("type"), false);
     assert.equal(url.searchParams.get("sort"), "rating_desc");
+});
+
+/* ---------- Композиция страницы каталога ---------- */
+
+test("catalogPage registers exactly once and the catalog route delegates through the app adapter with injected form adapters", async () => {
+    const feature = app.ext.catalogPage;
+
+    assert.ok(feature, "catalogPage feature is not registered in ext");
+    assert.equal(feature.name, "catalogPage");
+    assert.deepEqual(Object.keys(feature).sort(), ["name", "render"]);
+    assert.equal(typeof feature.render, "function");
+
+    const factories = globalThis.TREVIEWER_FEATURES.filter((factory) =>
+        /\bname:\s*["']catalogPage["']/.test(String(factory))
+    );
+
+    assert.equal(
+        factories.length,
+        1,
+        "catalogPage must register exactly once"
+    );
+
+    const originalRender = feature.render;
+    const controls = app.ext.catalogControls;
+    const originalSearch = controls.createCatalogSearch;
+    const originalFilters = controls.createFilters;
+    const observed = [];
+
+    feature.render = function (...args) {
+        observed.push({ type: "render", args });
+        return originalRender.apply(this, args);
+    };
+    controls.createCatalogSearch = function (...args) {
+        observed.push({ type: "search" });
+        return originalSearch.apply(this, args);
+    };
+    controls.createFilters = function (...args) {
+        observed.push({ type: "filters" });
+        return originalFilters.apply(this, args);
+    };
+
+    try {
+        const input = await openCatalogControls();
+
+        assert.ok(input, "the catalog route did not build the search input");
+        assert.ok(
+            document.querySelector("#filter-panel"),
+            "the catalog route did not build the filter panel"
+        );
+
+        const renders = observed.filter(({ type }) => type === "render");
+
+        assert.equal(renders.length, 1, "the catalog route must render once");
+        assert.deepEqual(renders[0].args, [false, false]);
+        assert.equal(
+            observed.filter(({ type }) => type === "search").length,
+            1,
+            "the page must use the injected search-form adapter"
+        );
+        assert.equal(
+            observed.filter(({ type }) => type === "filters").length,
+            1,
+            "the page must use the injected filter-form adapter"
+        );
+        assert.equal(observed[0].type, "render");
+    } finally {
+        feature.render = originalRender;
+        controls.createCatalogSearch = originalSearch;
+        controls.createFilters = originalFilters;
+    }
+});
+
+test("the catalog page composes Russian markup before health/search, awaits search and supports skipHealth", async () => {
+    await openCatalogControls();
+
+    const originalFetch = globalThis.fetch;
+    const originalWindowFetch = window.fetch;
+    const observations = [];
+    let releaseSearch;
+    const searchResponse = new Promise((resolve) => {
+        releaseSearch = resolve;
+    });
+
+    resetApi();
+    mockApi("GET /health", () => json(200, { data: { status: "ok" } }));
+    mockApi("GET /api/v1/movies/search", () => searchResponse);
+
+    const wrappedFetch = (input, init) => {
+        const url = new URL(String(input));
+
+        observations.push({
+            path: url.pathname,
+            hasMain: Boolean(document.querySelector("#main-content > div")),
+            hasGrid: Boolean(document.querySelector("#movie-grid")),
+            skeletons: document.querySelectorAll("#movie-grid .skeleton").length,
+        });
+
+        return originalFetch(input, init);
+    };
+
+    globalThis.fetch = wrappedFetch;
+    window.fetch = wrappedFetch;
+
+    try {
+        const renderPromise = app.ext.catalogPage.render(false);
+        let renderSettled = false;
+
+        renderPromise.then(
+            () => {
+                renderSettled = true;
+            },
+            () => {
+                renderSettled = true;
+            }
+        );
+
+        assert.deepEqual(
+            observations.map(({ path }) => path),
+            ["/health", "/api/v1/movies/search"],
+            "health must start before the awaited catalog search"
+        );
+
+        await flush(0);
+        assert.equal(
+            renderSettled,
+            false,
+            "render must await the catalog search instead of resolving before it"
+        );
+
+        for (const observation of observations) {
+            assert.equal(
+                observation.hasMain,
+                true,
+                "the catalog page must be mounted before API work starts"
+            );
+            assert.equal(
+                observation.hasGrid,
+                true,
+                "the movie grid must exist before API work starts"
+            );
+            assert.equal(
+                observation.skeletons,
+                10,
+                "the initial grid must contain ten loading skeletons"
+            );
+        }
+
+        const page = document.querySelector("#main-content").firstElementChild;
+        const [search, disclosure, heading, results] = [...page.children];
+
+        assert.equal(search.className, "search-panel");
+        assert.equal(search.getAttribute("role"), "search");
+        assert.equal(
+            search.querySelector("#hero-search").placeholder,
+            "Фильм или сериал"
+        );
+
+        assert.ok(disclosure.classList.contains("filter-disclosure"));
+        assert.equal(disclosure.classList.contains("open"), false);
+
+        const filters = disclosure.querySelector("#filter-panel");
+
+        assert.ok(filters, "the filter disclosure did not contain the panel");
+        assert.equal(filters.inert, true);
+
+        const trigger = search.querySelector(".filter-trigger");
+
+        assert.equal(trigger.getAttribute("aria-expanded"), "false");
+        assert.equal(trigger.getAttribute("aria-controls"), filters.id);
+
+        assert.equal(heading.className, "catalog-heading");
+        assert.equal(
+            heading.querySelector("#catalog-title").textContent,
+            "Каталог"
+        );
+        assert.equal(
+            heading.querySelector("#catalog-title").getAttribute("tabindex"),
+            "-1"
+        );
+
+        assert.equal(results.tagName, "SECTION");
+        assert.equal(results.getAttribute("aria-labelledby"), "catalog-title");
+
+        const [resultsHead, grid, pagination] = [...results.children];
+
+        assert.equal(
+            resultsHead.className,
+            "results-head catalog-results-head"
+        );
+
+        const count = resultsHead.querySelector("#result-count");
+
+        assert.equal(count.textContent, "Загрузка…");
+        assert.equal(count.getAttribute("role"), "status");
+        assert.ok(resultsHead.querySelector(".catalog-controls .page-size"));
+        assert.ok(resultsHead.querySelector(".catalog-controls .view-toggle"));
+        assert.equal(grid.id, "movie-grid");
+        assert.ok(grid.classList.contains("movie-grid"));
+        assert.ok(grid.classList.contains("catalog-movies"));
+        assert.ok(grid.classList.contains(`view-${app.state.catalogView}`));
+        assert.equal(grid.querySelectorAll(".skeleton").length, 10);
+        assert.equal(pagination.id, "pagination");
+        assert.equal(pagination.className, "pagination");
+
+        releaseSearch(
+            json(200, {
+                data: {
+                    docs: [film(9001)],
+                    total: 1,
+                    page: 1,
+                    total_pages: 1,
+                },
+            })
+        );
+        await renderPromise;
+
+        assert.equal(
+            renderSettled,
+            true,
+            "render must resolve after the catalog search completes"
+        );
+        await waitFor(() =>
+            document.querySelector("#movie-grid .movie-card[href='#/movie/9001']")
+        );
+
+        assert.equal(
+            document.querySelector("#result-count").textContent,
+            "1 фильм"
+        );
+
+        observations.length = 0;
+
+        let releaseSkip;
+        const skipResponse = new Promise((resolve) => {
+            releaseSkip = resolve;
+        });
+
+        mockApi("GET /api/v1/movies/search", () => skipResponse);
+
+        const skipPromise = app.ext.catalogPage.render({ skipHealth: true });
+        let skipSettled = false;
+
+        skipPromise.then(
+            () => {
+                skipSettled = true;
+            },
+            () => {
+                skipSettled = true;
+            }
+        );
+
+        assert.deepEqual(
+            observations.map(({ path }) => path),
+            ["/api/v1/movies/search"],
+            "skipHealth must not call /health"
+        );
+        assert.equal(observations[0].hasGrid, true);
+
+        await flush(0);
+        assert.equal(
+            skipSettled,
+            false,
+            "skipHealth render must still await the catalog search"
+        );
+
+        releaseSkip(
+            json(200, {
+                data: {
+                    docs: [film(9002)],
+                    total: 1,
+                    page: 1,
+                    total_pages: 1,
+                },
+            })
+        );
+        await skipPromise;
+
+        assert.equal(
+            skipSettled,
+            true,
+            "skipHealth render must resolve after the catalog search completes"
+        );
+        await waitFor(() =>
+            document.querySelector("#movie-grid .movie-card[href='#/movie/9002']")
+        );
+    } finally {
+        globalThis.fetch = originalFetch;
+        window.fetch = originalWindowFetch;
+    }
+});
+
+test("page-size controls keep select, steppers, status and search delegation synchronized", async () => {
+    await openCatalogControls();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const select = document.querySelector(".page-size select");
+    const stepper = document.querySelector(".page-size-stepper");
+    const previous = stepper.querySelector(
+        "[aria-label='Меньше фильмов на странице']"
+    );
+    const next = stepper.querySelector(
+        "[aria-label='Больше фильмов на странице']"
+    );
+    const status = stepper.querySelector("[role='status']");
+
+    assert.ok(select);
+    assert.ok(stepper);
+    assert.ok(previous);
+    assert.ok(next);
+    assert.ok(status);
+
+    assert.deepEqual(
+        [...select.options].map((option) => option.value),
+        ["25", "50", "100"]
+    );
+    assert.deepEqual(
+        [...select.options].map((option) => option.textContent),
+        ["25", "50", "100"]
+    );
+    assert.equal(select.getAttribute("aria-label"), "Фильмов на странице");
+    assert.equal(stepper.getAttribute("role"), "group");
+    assert.equal(stepper.getAttribute("aria-label"), "Фильмов на странице");
+    assert.equal(
+        previous.getAttribute("aria-label"),
+        "Меньше фильмов на странице"
+    );
+    assert.equal(
+        next.getAttribute("aria-label"),
+        "Больше фильмов на странице"
+    );
+    assert.equal(select.value, "25");
+    assert.equal(stepper.dataset.size, "25");
+    assert.equal(status.textContent, "25 фильмов на странице");
+    assert.equal(previous.disabled, true);
+    assert.equal(next.disabled, false);
+
+    let before = searchRequests().length;
+
+    select.value = "100";
+    select.dispatchEvent(new window.Event("change"));
+    await waitFor(() => searchRequests().length > before);
+
+    assert.equal(app.state.filters.limit, 100);
+    assert.equal(app.state.filters.page, 1);
+    assert.equal(select.value, "100");
+    assert.equal(stepper.dataset.size, "100");
+    assert.equal(status.textContent, "100 фильмов на странице");
+    assert.equal(previous.disabled, false);
+    assert.equal(next.disabled, true);
+    assert.equal(
+        searchRequests().at(-1).url.searchParams.get("page"),
+        "1"
+    );
+    assert.equal(
+        searchRequests().at(-1).url.searchParams.get("limit"),
+        "50"
+    );
+
+    before = searchRequests().length;
+    previous.click();
+    await waitFor(() => searchRequests().length > before);
+
+    assert.equal(app.state.filters.limit, 50);
+    assert.equal(app.state.filters.page, 1);
+    assert.equal(select.value, "50");
+    assert.equal(stepper.dataset.size, "50");
+    assert.equal(status.textContent, "50 фильмов на странице");
+    assert.equal(previous.disabled, false);
+    assert.equal(next.disabled, false);
+
+    before = searchRequests().length;
+    next.click();
+    await waitFor(() => searchRequests().length > before);
+
+    assert.equal(app.state.filters.limit, 100);
+    assert.equal(app.state.filters.page, 1);
+    assert.equal(select.value, "100");
+    assert.equal(stepper.dataset.size, "100");
+    assert.equal(status.textContent, "100 фильмов на странице");
+    assert.equal(previous.disabled, false);
+    assert.equal(next.disabled, true);
+
+    before = searchRequests().length;
+    select.value = "25";
+    select.dispatchEvent(new window.Event("change"));
+    await waitFor(() => searchRequests().length > before);
+
+    assert.equal(app.state.filters.limit, 25);
+    assert.equal(app.state.filters.page, 1);
+    assert.equal(select.value, "25");
+    assert.equal(stepper.dataset.size, "25");
+    assert.equal(status.textContent, "25 фильмов на странице");
+    assert.equal(previous.disabled, true);
+    assert.equal(next.disabled, false);
+
+    const requestsAtMinimum = searchRequests().length;
+
+    previous.click();
+    await flush(10);
+
+    assert.equal(searchRequests().length, requestsAtMinimum);
+    assert.equal(app.state.filters.limit, 25);
+    assert.equal(app.state.filters.page, 1);
+});
+
+test("the catalog view toggle keeps class, state, preview placement, storage and aria-pressed synchronized", async () => {
+    app.state.catalogView = "grid";
+    window.localStorage.setItem("treviewer.catalogView", "grid");
+
+    await openCatalogControls();
+
+    mockApi("GET /api/v1/movies/8801", () =>
+        json(200, { data: film(8801) })
+    );
+
+    const grid = document.querySelector("#movie-grid");
+    const group = document.querySelector(".view-toggle");
+    const listButton = group.querySelector("[aria-label='Список']");
+    const gridButton = group.querySelector("[aria-label='Сетка']");
+
+    assert.ok(grid);
+    assert.ok(group);
+    assert.ok(listButton);
+    assert.ok(gridButton);
+    assert.equal(group.getAttribute("role"), "group");
+    assert.equal(group.getAttribute("aria-label"), "Вид каталога");
+    assert.equal(gridButton.getAttribute("aria-controls"), "movie-grid");
+    assert.equal(listButton.getAttribute("aria-controls"), "movie-grid");
+    assert.ok(grid.classList.contains("view-grid"));
+    assert.equal(gridButton.getAttribute("aria-pressed"), "true");
+    assert.equal(listButton.getAttribute("aria-pressed"), "false");
+    assert.equal(
+        window.localStorage.getItem("treviewer.catalogView"),
+        "grid"
+    );
+
+    renderResults([film(8801)]);
+
+    const card = await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/8801']")
+    );
+
+    card.click();
+
+    const preview = await waitFor(() => document.querySelector("#film-preview"));
+    const requestsBeforeSwitch = calls.length;
+
+    listButton.click();
+
+    assert.ok(grid.classList.contains("view-list"));
+    assert.equal(grid.classList.contains("view-grid"), false);
+    assert.equal(app.state.catalogView, "list");
+    assert.equal(listButton.getAttribute("aria-pressed"), "true");
+    assert.equal(gridButton.getAttribute("aria-pressed"), "false");
+    assert.equal(
+        window.localStorage.getItem("treviewer.catalogView"),
+        "list"
+    );
+    assert.equal(preview.parentElement, grid);
+    assert.equal(calls.length, requestsBeforeSwitch);
+
+    gridButton.click();
+
+    assert.ok(grid.classList.contains("view-grid"));
+    assert.equal(grid.classList.contains("view-list"), false);
+    assert.equal(app.state.catalogView, "grid");
+    assert.equal(gridButton.getAttribute("aria-pressed"), "true");
+    assert.equal(listButton.getAttribute("aria-pressed"), "false");
+    assert.equal(
+        window.localStorage.getItem("treviewer.catalogView"),
+        "grid"
+    );
+    assert.equal(preview.parentElement, grid);
+    assert.equal(calls.length, requestsBeforeSwitch);
+
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+});
+
+test("the catalog page clears preview, cache, debounce and the previous request in the base order", async () => {
+    await openCatalogControls();
+
+    mockApi("GET /api/v1/movies/9901", () =>
+        json(200, { data: film(9901) })
+    );
+
+    renderResults([film(9901)]);
+
+    const card = await waitFor(() =>
+        document.querySelector("#movie-grid .movie-card[href='#/movie/9901']")
+    );
+
+    card.click();
+    await waitFor(() => document.querySelector("#film-preview"));
+
+    assert.ok(
+        document.querySelector("#film-preview"),
+        "the test needs an open preview to observe cleanup order"
+    );
+
+    const events = [];
+    const originalClearTimeout = window.clearTimeout;
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+        app.state,
+        "catalogCache"
+    );
+    const sentinelTimer = 424242;
+    let storedCache = app.state.catalogCache;
+
+    app.state.searchTimer = sentinelTimer;
+    app.state.searchAbort = {
+        abort() {
+            events.push({
+                step: "request",
+                preview: Boolean(document.querySelector("#film-preview")),
+                cache: app.state.catalogCache,
+                timer: app.state.searchTimer,
+            });
+        },
+    };
+
+    Object.defineProperty(app.state, "catalogCache", {
+        configurable: true,
+        enumerable: originalDescriptor?.enumerable ?? true,
+        get() {
+            return storedCache;
+        },
+        set(value) {
+            events.push({
+                step: "cache",
+                preview: Boolean(document.querySelector("#film-preview")),
+                timer: app.state.searchTimer,
+            });
+            storedCache = value;
+        },
+    });
+
+    window.clearTimeout = function (id, ...args) {
+        if (id === sentinelTimer) {
+            events.push({
+                step: "debounce",
+                preview: Boolean(document.querySelector("#film-preview")),
+                cache: app.state.catalogCache,
+            });
+        }
+
+        return originalClearTimeout.call(this, id, ...args);
+    };
+
+    mockApi("GET /health", () => json(200, { data: { status: "ok" } }));
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    try {
+        const renderPromise = app.ext.catalogPage.render(false);
+
+        assert.deepEqual(
+            events.slice(0, 3).map(({ step }) => step),
+            ["cache", "debounce", "request"],
+            "cleanup must follow the base preview/cache/debounce/request order"
+        );
+        assert.equal(
+            events[0].preview,
+            false,
+            "the preview must close before the cache is cleared"
+        );
+        assert.equal(
+            events[1].preview,
+            false,
+            "debounce cleanup must follow preview cleanup"
+        );
+        assert.equal(
+            events[1].cache,
+            null,
+            "the cache must be cleared before the debounce timer"
+        );
+        assert.equal(events[2].preview, false);
+        assert.equal(events[2].cache, null);
+        assert.equal(
+            events[2].timer,
+            null,
+            "the debounce timer must be cleared before aborting the request"
+        );
+        assert.equal(document.querySelector("#film-preview"), null);
+
+        await renderPromise;
+
+        assert.equal(document.querySelector("#film-preview"), null);
+    } finally {
+        window.clearTimeout = originalClearTimeout;
+
+        if (originalDescriptor) {
+            Object.defineProperty(app.state, "catalogCache", {
+                ...originalDescriptor,
+                value: storedCache,
+            });
+        } else {
+            delete app.state.catalogCache;
+        }
+    }
+});
+
+test("page-size changes reset the page, delegate search and add no new persistence", async () => {
+    await openCatalogControls();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const select = document.querySelector(".page-size select");
+    const stepper = document.querySelector(".page-size-stepper");
+    const previous = stepper.querySelector(
+        "[aria-label='Меньше фильмов на странице']"
+    );
+    const next = stepper.querySelector(
+        "[aria-label='Больше фильмов на странице']"
+    );
+    const status = stepper.querySelector("[role='status']");
+    const storageKeys = () =>
+        Array.from(
+            { length: window.localStorage.length },
+            (_, index) => window.localStorage.key(index)
+        ).sort();
+    const originalLimit = app.state.filters.limit;
+    const originalPage = app.state.filters.page;
+    const storageBefore = storageKeys();
+
+    async function changeAndWait(action) {
+        app.state.filters.page = 4;
+        const before = searchRequests().length;
+
+        action();
+        await waitFor(() => searchRequests().length > before);
+
+        assert.equal(
+            app.state.filters.page,
+            1,
+            "an actual size change must reset the page"
+        );
+        assert.equal(
+            searchRequests().at(-1).url.searchParams.get("page"),
+            "1",
+            "the delegated search must request the first page"
+        );
+        assert.equal(
+            searchRequests().at(-1).url.searchParams.get("limit"),
+            "50",
+            "the API batch stays capped at 50 films"
+        );
+    }
+
+    try {
+        assert.equal(select.getAttribute("aria-label"), "Фильмов на странице");
+        assert.equal(stepper.getAttribute("role"), "group");
+        assert.equal(stepper.getAttribute("aria-label"), "Фильмов на странице");
+        assert.equal(
+            previous.getAttribute("aria-label"),
+            "Меньше фильмов на странице"
+        );
+        assert.equal(
+            next.getAttribute("aria-label"),
+            "Больше фильмов на странице"
+        );
+        assert.deepEqual(
+            [...select.options].map((option) => option.value),
+            ["25", "50", "100"]
+        );
+        assert.deepEqual(
+            [...select.options].map((option) => option.textContent),
+            ["25", "50", "100"]
+        );
+        assert.equal(select.value, "25");
+        assert.equal(stepper.dataset.size, "25");
+        assert.equal(status.textContent, "25 фильмов на странице");
+        assert.equal(previous.disabled, true);
+        assert.equal(next.disabled, false);
+
+        await changeAndWait(() => {
+            select.value = "100";
+            select.dispatchEvent(new window.Event("change"));
+        });
+
+        assert.equal(app.state.filters.limit, 100);
+        assert.equal(select.value, "100");
+        assert.equal(stepper.dataset.size, "100");
+        assert.equal(status.textContent, "100 фильмов на странице");
+        assert.equal(previous.disabled, false);
+        assert.equal(next.disabled, true);
+
+        const requestsAtMaximum = searchRequests().length;
+
+        next.click();
+        await flush(10);
+
+        assert.equal(searchRequests().length, requestsAtMaximum);
+        assert.equal(app.state.filters.limit, 100);
+
+        await changeAndWait(() => previous.click());
+
+        assert.equal(app.state.filters.limit, 50);
+        assert.equal(select.value, "50");
+        assert.equal(stepper.dataset.size, "50");
+        assert.equal(status.textContent, "50 фильмов на странице");
+        assert.equal(previous.disabled, false);
+        assert.equal(next.disabled, false);
+
+        await changeAndWait(() => next.click());
+
+        assert.equal(app.state.filters.limit, 100);
+        assert.equal(select.value, "100");
+        assert.equal(stepper.dataset.size, "100");
+        assert.equal(status.textContent, "100 фильмов на странице");
+        assert.equal(previous.disabled, false);
+        assert.equal(next.disabled, true);
+
+        await changeAndWait(() => {
+            select.value = "25";
+            select.dispatchEvent(new window.Event("change"));
+        });
+
+        assert.equal(app.state.filters.limit, 25);
+        assert.equal(select.value, "25");
+        assert.equal(stepper.dataset.size, "25");
+        assert.equal(status.textContent, "25 фильмов на странице");
+        assert.equal(previous.disabled, true);
+        assert.equal(next.disabled, false);
+
+        assert.deepEqual(
+            storageKeys(),
+            storageBefore,
+            "size controls must not add persistence"
+        );
+    } finally {
+        app.state.filters.limit = originalLimit;
+        app.state.filters.page = originalPage;
+    }
+});
+
+test("both view transitions reposition the open preview and synchronize class, state, storage and aria", async () => {
+    const originalView = app.state.catalogView;
+    const originalStored = window.localStorage.getItem(
+        "treviewer.catalogView"
+    );
+
+    app.state.catalogView = "grid";
+    window.localStorage.setItem("treviewer.catalogView", "grid");
+
+    try {
+        await openCatalogControls();
+
+        mockApi("GET /api/v1/movies/8811", () =>
+            json(200, { data: film(8811) })
+        );
+
+        renderResults([film(8811), film(8812), film(8813)]);
+
+        const grid = document.querySelector("#movie-grid");
+        const group = document.querySelector(".view-toggle");
+        const listButton = group.querySelector("[aria-label='Список']");
+        const gridButton = group.querySelector("[aria-label='Сетка']");
+
+        grid.style.gridTemplateColumns = "1fr";
+
+        const card = await waitFor(() =>
+            document.querySelector(
+                "#movie-grid .movie-card[href='#/movie/8811']"
+            )
+        );
+        const secondCard = document.querySelector(
+            "#movie-grid .movie-card[href='#/movie/8812']"
+        );
+
+        card.click();
+
+        const preview = await waitFor(() =>
+            document.querySelector("#film-preview")
+        );
+
+        assert.equal(preview.previousElementSibling, card);
+        assert.equal(preview.nextElementSibling, secondCard);
+
+        grid.append(preview);
+        assert.equal(preview.nextElementSibling, null);
+
+        listButton.click();
+
+        assert.ok(grid.classList.contains("view-list"));
+        assert.equal(grid.classList.contains("view-grid"), false);
+        assert.equal(app.state.catalogView, "list");
+        assert.equal(listButton.getAttribute("aria-pressed"), "true");
+        assert.equal(gridButton.getAttribute("aria-pressed"), "false");
+        assert.equal(
+            window.localStorage.getItem("treviewer.catalogView"),
+            "list"
+        );
+        assert.equal(preview.previousElementSibling, card);
+        assert.equal(preview.nextElementSibling, secondCard);
+
+        grid.append(preview);
+        assert.equal(preview.nextElementSibling, null);
+
+        gridButton.click();
+
+        assert.ok(grid.classList.contains("view-grid"));
+        assert.equal(grid.classList.contains("view-list"), false);
+        assert.equal(app.state.catalogView, "grid");
+        assert.equal(gridButton.getAttribute("aria-pressed"), "true");
+        assert.equal(listButton.getAttribute("aria-pressed"), "false");
+        assert.equal(
+            window.localStorage.getItem("treviewer.catalogView"),
+            "grid"
+        );
+        assert.equal(preview.previousElementSibling, card);
+        assert.equal(preview.nextElementSibling, secondCard);
+    } finally {
+        if (document.querySelector("#film-preview")) {
+            window.dispatchEvent(
+                new window.KeyboardEvent("keydown", { key: "Escape" })
+            );
+        }
+
+        app.state.catalogView = originalView;
+
+        if (originalStored === null) {
+            window.localStorage.removeItem("treviewer.catalogView");
+        } else {
+            window.localStorage.setItem(
+                "treviewer.catalogView",
+                originalStored
+            );
+        }
+    }
+});
+
+test("page-size select and stepper mirror every size, reset the page and add no persistence", async () => {
+    await openCatalogControls();
+
+    mockApi("GET /api/v1/movies/search", () =>
+        json(200, {
+            data: { docs: [], total: 0, page: 1, total_pages: 0 },
+        })
+    );
+
+    const select = document.querySelector(".page-size select");
+    const stepper = document.querySelector(".page-size-stepper");
+    const previous = stepper.querySelector(
+        "[aria-label='Меньше фильмов на странице']"
+    );
+    const next = stepper.querySelector(
+        "[aria-label='Больше фильмов на странице']"
+    );
+    const status = stepper.querySelector("[role='status']");
+    const storageSnapshot = () =>
+        Object.fromEntries(
+            Array.from({ length: window.localStorage.length }, (_, index) => {
+                const key = window.localStorage.key(index);
+
+                return [key, window.localStorage.getItem(key)];
+            })
+        );
+    const originalLimit = app.state.filters.limit;
+    const originalPage = app.state.filters.page;
+    const storageBefore = storageSnapshot();
+
+    function expectSize(size) {
+        assert.equal(app.state.filters.limit, size);
+        assert.equal(app.state.filters.page, 1);
+        assert.equal(select.value, String(size));
+        assert.equal(stepper.dataset.size, String(size));
+        assert.equal(status.textContent, `${size} фильмов на странице`);
+        assert.equal(previous.disabled, size === 25);
+        assert.equal(next.disabled, size === 100);
+        assert.equal(
+            searchRequests().at(-1).url.searchParams.get("page"),
+            "1"
+        );
+        assert.equal(
+            searchRequests().at(-1).url.searchParams.get("limit"),
+            "50"
+        );
+    }
+
+    async function changeAndExpect(size, action) {
+        app.state.filters.page = 6;
+
+        const before = searchRequests().length;
+
+        action();
+        await waitFor(() => searchRequests().length > before);
+        expectSize(size);
+    }
+
+    try {
+        assert.equal(select.value, "25");
+        assert.equal(previous.disabled, true);
+        assert.equal(next.disabled, false);
+
+        await changeAndExpect(50, () => {
+            select.value = "50";
+            select.dispatchEvent(new window.Event("change"));
+        });
+
+        await changeAndExpect(100, () => next.click());
+        await changeAndExpect(50, () => previous.click());
+        await changeAndExpect(25, () => previous.click());
+
+        assert.equal(previous.disabled, true);
+        assert.equal(next.disabled, false);
+        assert.deepEqual(
+            storageSnapshot(),
+            storageBefore,
+            "page-size controls must not persist their selection"
+        );
+    } finally {
+        app.state.filters.limit = originalLimit;
+        app.state.filters.page = originalPage;
+    }
 });

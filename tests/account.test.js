@@ -1767,16 +1767,18 @@ test("account deletion surfaces API errors, stays retryable and does not sign ou
 
 test("account-shell.js is loaded exactly once after account-tabs.js and before app.js in the browser and test harness", () => {
     const featureFiles = {
+        profile: "profile.js",
+        messenger: "messenger.js",
         auth: "auth.js",
         comments: "comments.js",
         player: "player.js",
-        profile: "profile.js",
-        messenger: "messenger.js",
         accountTabs: "account-tabs.js",
         accountShell: "account-shell.js",
         genreCollections: "genre-collections.js",
         catalogControls: "catalog-controls.js",
+        catalogPage: "catalog-page.js",
     };
+    const featureOrder = Object.values(featureFiles);
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
     const browserScriptTags = [...html.matchAll(/<script\b([^>]*)><\/script>/g)]
         .map((match) => match[1]);
@@ -1837,6 +1839,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         browserScripts.indexOf("catalog-controls.js") < appIndex,
         "catalog-controls.js must load before app.js"
     );
+    assert.equal(
+        browserScripts.filter((src) => src === "catalog-page.js").length,
+        1,
+        "index.html must reference catalog-page.js exactly once"
+    );
+    assert.ok(
+        browserScripts.indexOf("catalog-page.js") > browserScripts.indexOf("catalog-controls.js"),
+        "catalog-page.js must load after catalog-controls.js"
+    );
+    assert.ok(
+        browserScripts.indexOf("catalog-page.js") < appIndex,
+        "catalog-page.js must load before app.js"
+    );
 
     assert.deepEqual(
         Object.keys(app.ext).sort(),
@@ -1854,6 +1869,11 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
             `${file} must load before app.js (${featureName})`
         );
     }
+    assert.deepEqual(
+        browserScripts.filter((src) => featureOrder.includes(src)),
+        featureOrder,
+        "index.html must load every feature in the shared inventory order"
+    );
 
     const harness = fs.readFileSync(path.join(ROOT, "tests", "setup.js"), "utf8");
     const harnessRequires = [...harness.matchAll(/require\(path\.join\(ROOT, "([^"]+)"\)\)/g)]
@@ -1905,6 +1925,19 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
         harnessRequires.indexOf("catalog-controls.js") < harnessAppIndex,
         "catalog-controls.js must be required before app.js"
     );
+    assert.equal(
+        harnessRequires.filter((name) => name === "catalog-page.js").length,
+        1,
+        "tests/setup.js must require catalog-page.js exactly once"
+    );
+    assert.ok(
+        harnessRequires.indexOf("catalog-page.js") > harnessRequires.indexOf("catalog-controls.js"),
+        "catalog-page.js must be required after catalog-controls.js"
+    );
+    assert.ok(
+        harnessRequires.indexOf("catalog-page.js") < harnessAppIndex,
+        "catalog-page.js must be required before app.js"
+    );
     for (const [featureName, file] of Object.entries(featureFiles)) {
         assert.equal(
             harnessRequires.filter((name) => name === file).length,
@@ -1916,6 +1949,11 @@ test("account-shell.js is loaded exactly once after account-tabs.js and before a
             `${file} must be required before app.js (${featureName})`
         );
     }
+    assert.deepEqual(
+        harnessRequires.filter((name) => featureOrder.includes(name)),
+        featureOrder,
+        "tests/setup.js must require every feature in the shared inventory order"
+    );
 });
 
 test("account-shell.js is listed exactly once in lint, coverage, Docker and release packaging", () => {
