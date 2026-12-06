@@ -7,7 +7,9 @@
 
 const MAX_GENRE_LENGTH = 48;
 const COLLECTION_LIMIT = 100;
+const COLLECTION_PAGE_SIZE = 25;
 const COLLECTION_MIN_YEAR = 1990;
+const GENRE_TILE_EXIT_MS = 380;
 
 const FALLBACK_GENRES = [
     "аниме", "биография", "боевик", "вестерн", "военный", "детектив", "детский",
@@ -87,6 +89,92 @@ function feature(core) {
      */
     let collectionAbort = null;
     let collectionRequestId = 0;
+    let collectionView = null;
+
+    /*
+     * Один общий слушатель prefers-reduced-motion отменяет уже
+     * запущенные WAAPI-анимации плиток и фона. Обработчики хранятся
+     * в наборе и вычищаются, когда их элементы отсоединены от DOM.
+     */
+    const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+    const motionHandlers = new Set();
+    let motionMediaQuery = null;
+    let motionMediaFactory = null;
+
+    function handleMotionPreference(event) {
+        if (event && event.matches === false) {
+            return;
+        }
+
+        for (const entry of [...motionHandlers]) {
+            if (!entry.element || !entry.element.isConnected) {
+                motionHandlers.delete(entry);
+                continue;
+            }
+
+            try {
+                entry.handler();
+            } catch {
+                // A failed cancel must not break the preference change.
+            }
+        }
+    }
+
+    function ensureMotionListener() {
+        if (typeof window.matchMedia !== "function") {
+            return;
+        }
+
+        const factory = window.matchMedia;
+
+        if (motionMediaFactory === factory && motionMediaQuery) {
+            return;
+        }
+
+        if (motionMediaQuery) {
+            if (typeof motionMediaQuery.removeEventListener === "function") {
+                motionMediaQuery.removeEventListener(
+                    "change",
+                    handleMotionPreference
+                );
+            } else if (typeof motionMediaQuery.removeListener === "function") {
+                motionMediaQuery.removeListener(handleMotionPreference);
+            }
+        }
+
+        const query = factory.call(window, REDUCED_MOTION_QUERY);
+
+        motionMediaFactory = factory;
+        motionMediaQuery = query || null;
+
+        if (!motionMediaQuery) {
+            return;
+        }
+
+        if (typeof motionMediaQuery.addEventListener === "function") {
+            motionMediaQuery.addEventListener(
+                "change",
+                handleMotionPreference
+            );
+        } else if (typeof motionMediaQuery.addListener === "function") {
+            motionMediaQuery.addListener(handleMotionPreference);
+        }
+    }
+
+    function registerMotionHandler(element, handler) {
+        ensureMotionListener();
+        const entry = { element, handler };
+        motionHandlers.add(entry);
+        return entry;
+    }
+
+    function pruneMotionHandlers() {
+        for (const entry of motionHandlers) {
+            if (!entry.element || !entry.element.isConnected) {
+                motionHandlers.delete(entry);
+            }
+        }
+    }
 
     function genreSlug(genre, index = 0) {
         return GENRE_SLUGS[genre] || `genre-${index}`;
@@ -170,6 +258,7 @@ function feature(core) {
     }
 
     function cancelCollectionRequest() {
+        collectionView = null;
         collectionRequestId += 1;
 
         if (collectionAbort) {
@@ -236,56 +325,266 @@ function feature(core) {
             "transform .38s cubic-bezier(.2, .75, .25, 1), box-shadow .38s ease";
         tile.dataset.accent = accent;
 
-        const move = () => {
-            if (reducedMotion()) {
-                return;
-            }
+        const hoverTransform =
+            "translateY(-7px) scale(1.045) rotate(-0.35deg)";
+        const hoverShadow =
+            `0 22px 55px hsl(${hue} 70% 8% / .58), ` +
+            `0 0 0 1px hsl(${hue} 90% 72% / .45)`;
 
-            tile.classList.add("is-hovered");
-            tile.style.transform = "translateY(-7px) scale(1.045) rotate(-0.35deg)";
-            tile.style.boxShadow =
-                `0 22px 55px hsl(${hue} 70% 8% / .58), ` +
-                `0 0 0 1px hsl(${hue} 90% 72% / .45)`;
-            tile.style.zIndex = "2";
+        /*
+         * Наведение и фокус — независимые источники активности. Пока
+         * активен хотя бы один, плитка остаётся в эффектном состоянии;
+         * выход начинается только после потери обоих. Мышь и pointer
+         * приходят парами, поэтому состояние источника идемпотентно.
+         */
+        let pointerInside = false;
+        let focusInside = false;
+        let isActiveState = false;
+        let exitEndsAt = 0;
+        let entranceAnimation = null;
+        let pendingRest = null;
 
-            if (typeof tile.animate === "function") {
-                tile.animate(
-                    [
-                        { transform: "translateY(0) scale(1) rotate(0deg)" },
-                        { transform: "translateY(-13px) scale(1.07) rotate(0.8deg)" },
-                        { transform: "translateY(-7px) scale(1.045) rotate(-0.35deg)" },
-                    ],
-                    {
-                        duration: 560,
-                        easing: "cubic-bezier(.22, 1.07, .36, 1)",
-                    }
-                );
+        const isActive = () => pointerInside || focusInside;
+
+        const cancelEntrance = () => {
+            const animation = entranceAnimation;
+
+            entranceAnimation = null;
+
+            if (animation && typeof animation.cancel === "function") {
+                try {
+                    animation.cancel();
+                } catch {
+                    // A detached animation must not break the exit.
+                }
             }
         };
 
-        const rest = () => {
+        const cancelPendingRest = () => {
+            if (!pendingRest) {
+                return;
+            }
+
+            if (
+                pendingRest.type === "frame" &&
+                typeof window.cancelAnimationFrame === "function"
+            ) {
+                window.cancelAnimationFrame(pendingRest.id);
+            } else {
+                window.clearTimeout(pendingRest.id);
+            }
+
+            pendingRest = null;
+        };
+
+        const scheduleRest = () => {
+            cancelPendingRest();
+
+            const clearRest = () => {
+                pendingRest = null;
+                tile.style.transform = "";
+            };
+
+            if (typeof window.requestAnimationFrame === "function") {
+                pendingRest = {
+                    type: "frame",
+                    id: window.requestAnimationFrame(clearRest),
+                };
+            } else {
+                pendingRest = {
+                    type: "timeout",
+                    id: window.setTimeout(clearRest, 0),
+                };
+            }
+        };
+
+        /*
+         * WAAPI отрисовывает промежуточный кадр, которого ещё нет в
+         * inline-стилях. Commit/copy фиксирует его до cancel, чтобы
+         * CSS-переход начинался с видимой позиции, а не с прыжка.
+         */
+        const captureEntranceTransform = () => {
+            if (!entranceAnimation) {
+                return "";
+            }
+
+            if (typeof entranceAnimation.commitStyles === "function") {
+                try {
+                    entranceAnimation.commitStyles();
+
+                    if (tile.style.transform) {
+                        return tile.style.transform;
+                    }
+                } catch {
+                    // Fall through to the computed style below.
+                }
+            }
+
+            const computed =
+                typeof window.getComputedStyle === "function"
+                    ? window.getComputedStyle(tile).transform
+                    : "";
+
+            if (computed && computed !== "none") {
+                return computed;
+            }
+
+            return tile.style.transform || hoverTransform;
+        };
+
+        const applyActiveState = () => {
+            tile.classList.add("is-hovered");
+            tile.style.transform = hoverTransform;
+            tile.style.boxShadow = hoverShadow;
+            tile.style.zIndex = "2";
+        };
+
+        const clearActiveState = () => {
             tile.classList.remove("is-hovered");
             tile.style.transform = "";
             tile.style.boxShadow = "";
             tile.style.zIndex = "";
         };
 
-        tile.addEventListener("mouseenter", move);
-        tile.addEventListener("pointerenter", move);
-        tile.addEventListener("mouseover", (event) => {
-            if (!tile.contains(event.relatedTarget)) {
-                move();
+        const playEntrance = () => {
+            if (typeof tile.animate !== "function") {
+                return;
             }
-        });
-        tile.addEventListener("focus", move);
-        tile.addEventListener("mouseleave", rest);
-        tile.addEventListener("pointerleave", rest);
-        tile.addEventListener("mouseout", (event) => {
-            if (!tile.contains(event.relatedTarget)) {
+
+            cancelEntrance();
+            entranceAnimation = tile.animate(
+                [
+                    { transform: "translateY(0) scale(1) rotate(0deg)" },
+                    { transform: "translateY(-13px) scale(1.07) rotate(0.8deg)" },
+                    { transform: hoverTransform },
+                ],
+                {
+                    duration: 560,
+                    easing: "cubic-bezier(.22, 1.07, .36, 1)",
+                }
+            );
+        };
+
+        const move = () => {
+            if (!isActive() || reducedMotion()) {
+                return;
+            }
+
+            if (isActiveState) {
+                return;
+            }
+
+            cancelPendingRest();
+
+            /*
+             * Возврат в середине выхода продолжает CSS-переход с
+             * текущей позиции и не перезапускает вход.
+             */
+            const interruptedExit = Date.now() < exitEndsAt;
+
+            isActiveState = true;
+            applyActiveState();
+
+            if (!interruptedExit) {
+                playEntrance();
+            }
+        };
+
+        const rest = () => {
+            if (isActive() || !isActiveState) {
+                return;
+            }
+
+            isActiveState = false;
+            exitEndsAt = Date.now() + GENRE_TILE_EXIT_MS;
+
+            const wasAnimating = Boolean(entranceAnimation);
+            const capturedTransform = wasAnimating
+                ? captureEntranceTransform()
+                : "";
+
+            cancelPendingRest();
+            cancelEntrance();
+            tile.classList.remove("is-hovered");
+            tile.style.boxShadow = "";
+            tile.style.zIndex = "";
+
+            if (!wasAnimating) {
+                tile.style.transform = "";
+                return;
+            }
+
+            tile.style.transform =
+                capturedTransform || tile.style.transform || hoverTransform;
+
+            // Establish the captured value as the transition start.
+            if (typeof window.getComputedStyle === "function") {
+                try {
+                    window.getComputedStyle(tile).transform;
+                } catch {
+                    // Ignore a missing computed style in non-visual hosts.
+                }
+            }
+
+            scheduleRest();
+        };
+
+        const resetMotion = () => {
+            cancelPendingRest();
+            cancelEntrance();
+            pointerInside = false;
+            focusInside = false;
+            isActiveState = false;
+            exitEndsAt = 0;
+            clearActiveState();
+        };
+
+        const setPointerInside = (inside) => {
+            if (pointerInside === inside) {
+                return;
+            }
+
+            pointerInside = inside;
+
+            if (inside) {
+                move();
+            } else {
                 rest();
             }
+        };
+
+        const setFocusInside = (inside) => {
+            if (focusInside === inside) {
+                return;
+            }
+
+            focusInside = inside;
+
+            if (inside) {
+                move();
+            } else {
+                rest();
+            }
+        };
+
+        tile.addEventListener("mouseenter", () => setPointerInside(true));
+        tile.addEventListener("pointerenter", () => setPointerInside(true));
+        tile.addEventListener("mouseover", (event) => {
+            if (!tile.contains(event.relatedTarget)) {
+                setPointerInside(true);
+            }
         });
-        tile.addEventListener("blur", rest);
+        tile.addEventListener("focus", () => setFocusInside(true));
+        tile.addEventListener("mouseleave", () => setPointerInside(false));
+        tile.addEventListener("pointerleave", () => setPointerInside(false));
+        tile.addEventListener("mouseout", (event) => {
+            if (!tile.contains(event.relatedTarget)) {
+                setPointerInside(false);
+            }
+        });
+        tile.addEventListener("blur", () => setFocusInside(false));
+
+        registerMotionHandler(tile, resetMotion);
     }
 
     function createCollectionAmbient(genre, index = 0) {
@@ -304,8 +603,10 @@ function feature(core) {
             `radial-gradient(circle at 78% 62%, hsl(${(hue + 64) % 360} 78% 48% / .20), transparent 42%), ` +
             `radial-gradient(circle at 52% 92%, hsl(${(hue + 128) % 360} 72% 44% / .13), transparent 46%)`;
 
+        let ambientAnimation = null;
+
         if (!reducedMotion() && typeof ambient.animate === "function") {
-            ambient.animate(
+            ambientAnimation = ambient.animate(
                 [
                     { transform: "translate3d(-3%, -2%, 0) scale(1.04) rotate(0deg)" },
                     { transform: "translate3d(3%, 2%, 0) scale(1.12) rotate(2deg)" },
@@ -320,10 +621,27 @@ function feature(core) {
             );
         }
 
+        registerMotionHandler(ambient, () => {
+            if (
+                ambientAnimation &&
+                typeof ambientAnimation.cancel === "function"
+            ) {
+                try {
+                    ambientAnimation.cancel();
+                } catch {
+                    // A detached ambient animation must not break the change.
+                }
+            }
+
+            ambientAnimation = null;
+            ambient.style.transform = "";
+        });
+
         return ambient;
     }
 
     function renderCollections() {
+        pruneMotionHandlers();
         cancelCollectionRequest();
         closeCatalogPreview();
         window.clearTimeout(state.searchTimer);
@@ -462,18 +780,154 @@ function feature(core) {
         return movies;
     }
 
-    function renderCollectionResults(result) {
+    function collectionPageCount(total) {
+        return Math.max(
+            1,
+            Math.ceil(total / COLLECTION_PAGE_SIZE)
+        );
+    }
+
+    function collectionPageMovies(view) {
+        const start = (view.page - 1) * COLLECTION_PAGE_SIZE;
+
+        return view.movies.slice(start, start + COLLECTION_PAGE_SIZE);
+    }
+
+    function renderCollectionCards(view) {
+        clear(view.grid);
+
+        for (const movie of collectionPageMovies(view)) {
+            view.grid.append(
+                createMovieCard(movie, {
+                    urls: posterUrls(movie),
+                })
+            );
+        }
+    }
+
+    function clearCollectionPagination(target) {
+        if (!target) {
+            return;
+        }
+
+        clear(target);
+        target.hidden = true;
+        target.style.display = "none";
+    }
+
+    function renderCollectionPagination(view) {
+        const target = view.pagination;
+
+        if (!target) {
+            return;
+        }
+
+        target.hidden = false;
+        target.style.display = "";
+
+        const page = view.page;
+        const totalPages = view.totalPages;
+        const statusText = `${page} / ${totalPages}`;
+        const statusLabel = `Страница ${page} из ${totalPages}`;
+
+        if (view.controls && target.contains(view.controls.prev)) {
+            view.controls.prev.disabled = page <= 1;
+            view.controls.next.disabled = page >= totalPages;
+            view.controls.status.textContent = statusText;
+            view.controls.status.setAttribute("aria-label", statusLabel);
+
+            return;
+        }
+
+        clear(target);
+
+        const previous = button(
+            "← Назад",
+            "subtle compact collection-page-prev collection-pagination-prev",
+            () => goToCollectionPage(view, view.page - 1),
+            {
+                disabled: page <= 1,
+                attrs: { "aria-label": "Предыдущая страница" },
+            }
+        );
+        const status = node("span", {
+            className:
+                "collection-page-status collection-pagination-status",
+            text: statusText,
+            attrs: {
+                role: "status",
+                "aria-live": "polite",
+                "aria-label": statusLabel,
+            },
+        });
+        const next = button(
+            "Вперёд →",
+            "subtle compact collection-page-next collection-pagination-next",
+            () => goToCollectionPage(view, view.page + 1),
+            {
+                disabled: page >= totalPages,
+                attrs: { "aria-label": "Следующая страница" },
+            }
+        );
+
+        view.controls = { prev: previous, next, status };
+
+        target.append(previous, status, next);
+    }
+
+    function goToCollectionPage(view, nextPage) {
+        if (!view || view !== collectionView) {
+            return;
+        }
+
+        if (!isCollectionView(view.genre, view.requestId)) {
+            return;
+        }
+
         const grid = $("#movie-grid");
+
+        if (!grid || grid !== view.grid || !view.grid.isConnected) {
+            return;
+        }
+
+        const page = Math.min(
+            Math.max(1, Number(nextPage) || 1),
+            view.totalPages
+        );
+
+        if (page === view.page) {
+            return;
+        }
+
+        view.page = page;
+        closeCatalogPreview();
+        renderCollectionCards(view);
+        renderCollectionPagination(view);
+    }
+
+    function renderCollectionResults(result, context = {}) {
+        const grid = context.grid || $("#movie-grid");
 
         if (!grid) {
             return;
         }
 
         const movies = normalizeCollectionMovies(result);
-
-        clear(grid);
+        const pagination =
+            context.pagination || $("#collection-pagination");
+        const genre =
+            context.genre === undefined
+                ? grid.dataset.genre || ""
+                : context.genre;
+        const requestId =
+            context.requestId === undefined
+                ? collectionRequestId
+                : context.requestId;
 
         if (!movies.length) {
+            collectionView = null;
+            clear(grid);
+            clearCollectionPagination(pagination);
             grid.append(
                 node("div", {
                     className: "empty",
@@ -482,31 +936,41 @@ function feature(core) {
                         "Ничего не найдено — попробуйте выбрать другой жанр.",
                 })
             );
-        } else {
-            for (const movie of movies) {
-                grid.append(
-                    createMovieCard(movie, {
-                        urls: posterUrls(movie),
-                    })
-                );
-            }
+            setCollectionStatus("Нет фильмов");
+
+            return;
         }
 
+        collectionView = {
+            genre,
+            requestId,
+            movies,
+            page: 1,
+            totalPages: collectionPageCount(movies.length),
+            grid,
+            pagination: pagination || null,
+            controls: null,
+        };
+
+        renderCollectionCards(collectionView);
+        renderCollectionPagination(collectionView);
+
         setCollectionStatus(
-            movies.length
-                ? `${formatNumber(movies.length)} ${pluralFilms(movies.length)}`
-                : "Нет фильмов"
+            `${formatNumber(movies.length)} ${pluralFilms(movies.length)}`
         );
     }
 
     function renderCollectionError(error, genre) {
         const grid = $("#movie-grid");
+        const pagination = $("#collection-pagination");
 
         if (!grid) {
             return;
         }
 
+        collectionView = null;
         clear(grid);
+        clearCollectionPagination(pagination);
         grid.append(
             node("div", {
                 className: "error-state",
@@ -522,7 +986,12 @@ function feature(core) {
         setCollectionStatus("Ошибка загрузки");
     }
 
-    async function loadCollection(genre, controller, requestId) {
+    async function loadCollection(
+        genre,
+        controller,
+        requestId,
+        elements = {}
+    ) {
         try {
             const result = await fetchCollection(genre, controller.signal);
 
@@ -533,7 +1002,12 @@ function feature(core) {
                 return;
             }
 
-            renderCollectionResults(result);
+            renderCollectionResults(result, {
+                genre,
+                requestId,
+                grid: elements.grid,
+                pagination: elements.pagination,
+            });
         } catch (error) {
             if (
                 controller.signal.aborted ||
@@ -555,6 +1029,7 @@ function feature(core) {
         const supported = genreSet.has(genre);
         const index = Math.max(0, genres.indexOf(genre));
 
+        pruneMotionHandlers();
         cancelCollectionRequest();
         closeCatalogPreview();
         window.clearTimeout(state.searchTimer);
@@ -597,6 +1072,17 @@ function feature(core) {
             },
             grid
         );
+
+        const pagination = node("div", {
+            className: "pagination collection-pagination",
+            id: "collection-pagination",
+            attrs: {
+                role: "navigation",
+                "aria-label": "Страницы подборки",
+            },
+        });
+
+        clearCollectionPagination(pagination);
 
         const back = node("a", {
             className: "back-link collection-back",
@@ -645,7 +1131,8 @@ function feature(core) {
                     attrs: { role: "status" },
                 }),
             ]),
-            results
+            results,
+            pagination
         );
 
         setMain(page);
@@ -655,6 +1142,7 @@ function feature(core) {
             collectionAbort = null;
 
             clear(grid);
+            clearCollectionPagination(pagination);
             grid.append(
                 node("div", {
                     className: "error-state",
@@ -665,7 +1153,10 @@ function feature(core) {
             return page;
         }
 
-        return loadCollection(genre, controller, requestId);
+        return loadCollection(genre, controller, requestId, {
+            grid,
+            pagination,
+        });
     }
 
     return {
@@ -674,6 +1165,9 @@ function feature(core) {
         COLLECTION_GENRES: genres,
         limit: COLLECTION_LIMIT,
         COLLECTION_LIMIT,
+        pageSize: COLLECTION_PAGE_SIZE,
+        PAGE_SIZE: COLLECTION_PAGE_SIZE,
+        COLLECTION_PAGE_SIZE,
         minYear: COLLECTION_MIN_YEAR,
         COLLECTION_MIN_YEAR,
         genreSlug,

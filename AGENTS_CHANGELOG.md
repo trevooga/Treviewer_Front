@@ -6,6 +6,127 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-06T05:09:13+03:00 — supervisor / openai/gpt-6.2-sol
+
+- Task ID: treviewer-collections-polish-2026-12-06
+- Role: supervisor
+- Start branch: DETACHED
+- Base HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- End branch: DETACHED
+- End HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- Result commit: none (HEAD unchanged)
+- Status: done
+Outcome: Implemented generic genre-label wrapping, smooth WAAPI exit with mid-flight reduced-motion cancellation, and fixed 25-card client-side collection pages. Initial Gemini findings were fixed; the final Gemini review approved with no blockers.
+Tests: `npm run coverage` 291/291 passed; `npm run lint` passed; `git diff --check` passed. Offline `npm ci` passed. Post-fix Qwen report unavailable after the local tester call stalled; checks were run directly. No browser visual verification.
+Changed: `decorateGenreTile`, `createCollectionAmbient`, collection pagination in `genre-collections.js`; `.genre-card-title` and pager styles in `styles.css`; regressions in `tests/catalog.test.js`; behavior/test mapping in `PROJECT_MAP.md`.
+No commit, push, merge, deploy, publish or CI run.
+
+
+## 2026-12-06T05:08:12+03:00 — supervisor / openai/gpt-6.2-sol
+
+- Task ID: treviewer-collections-polish-2026-12-06
+- Role: supervisor
+- Start branch: DETACHED
+- Base HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- End branch: DETACHED
+- End HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+Outcome: Ran only the scoped Gemini post-fix review; approved with browser rendering unverified. Relevant project-map description matches the fixes.
+Tests: not run in this review stage (0 executed); separate post-fix run passed coverage 291/291 and lint.
+Reviewed by Gemini: tile and ambient motion, routes, pagination, scoped tests, CSS and project map.
+
+
+## 2026-12-06T05:08:07+03:00 — gemini-reviewer / google/gemini-3.5-flash-lite
+
+- Task ID: treviewer-collections-polish-2026-12-06
+- Role: reviewer
+- Start branch: DETACHED
+- Base HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- End branch: DETACHED
+- End HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+Outcome: Approved the post-fix candidate with no blocking findings; browser-rendered motion continuity and layout remain unverified.
+Tests: not run (0 executed).
+Reviewed: tile and ambient motion, route and pagination in genre-collections.js, scoped tests/catalog.test.js, styles.css, and PROJECT_MAP.md.
+
+
+## 2026-12-06T04:51:20+03:00 — supervisor / openai/gpt-6.2-sol
+
+- Task ID: treviewer-collections-polish-2026-12-06
+- Role: supervisor
+- Start branch: DETACHED
+- Base HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- End branch: DETACHED
+- End HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- Result commit: none (HEAD unchanged)
+- Status: partial
+Outcome: Delegated only the scoped developer fix and received its report. Tester, repeat review and project-map reconciliation deferred.
+Tests: not run (0 executed).
+Scope: genre-collections.js and tests/catalog.test.js.
+
+
+## 2026-12-06T04:51:20+03:00 — developer / opencode/deepseek-v4.1-flash-free
+
+- Task ID: treviewer-collections-polish-2026-12-06
+- Role: developer
+- Start branch: DETACHED
+- Base HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- End branch: DETACHED
+- End HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- Result commit: none (HEAD unchanged)
+- Status: done
+Outcome: Implemented the rendered-transform exit handoff and live reduced-motion cancellation; added two stubbed regressions. Visual continuity remains unverified.
+Tests: not run (0 executed).
+Changed: decorateGenreTile, createCollectionAmbient and motion preference handling in genre-collections.js; tests/catalog.test.js.
+
+
+## 2026-12-06T04:45:09+03:00 — supervisor / openai/gpt-6.2-sol
+
+- Task ID: treviewer-collections-polish-2026-12-06
+- Role: supervisor
+- Start branch: DETACHED
+- Base HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- End branch: DETACHED
+- End HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+Outcome: Delegated only the scoped Gemini review; relayed two unresolved WAAPI findings. No implementation changes or independent review.
+Tests: not run (0 executed).
+Reviewed by Gemini: genre tile and ambient motion, collection pagination, scoped tests and collection documentation.
+
+
+## 2026-12-06T04:45:04+03:00 — gemini-reviewer / google/gemini-3.5-flash-lite
+
+- Task ID: treviewer-collections-polish-2026-12-06
+- Role: reviewer
+- Start branch: DETACHED
+- Base HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- End branch: DETACHED
+- End HEAD: `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c`
+- Result commit: none (HEAD unchanged)
+- Status: reviewed
+Outcome: Found two WAAPI issues: rapid exit can snap, and switching to reduced motion does not stop active animations. Label wrapping and fixed 25-card pagination, including boundaries, reset and no refetch, verified statically.
+Tests: not run (0 executed).
+Reviewed: decorateGenreTile, createCollectionAmbient and pagination in genre-collections.js; styles.css; scoped tests/catalog.test.js and collection docs.
+
+
+## 2026-12-06 — deepseek/deepseek-flash
+
+- Task ID: treviewer-genre-collections-fixes
+- Role: developer (outcome record after implementation; independent runtime checks/tester/reviewer not run in this journal-only step)
+- Start branch: source checkout `main` at `8cc4e26055223a4670c168a1ed2bcf0a6f22d33c` (orchestrator-resolved, clean); isolated candidate `DETACHED` at the same commit, clean
+- End branch/HEAD: not verified in this workspace; no commit, push, merge, deploy or CI is claimed
+- Status: scoped genre-collection label, motion and pagination fixes implemented; check/tester/reviewer results remain pending
+- Outcome: Long genre labels render in the wrapping `.genre-card-title` block (`min-width: 0`, `max-width: 100%`, `overflow-wrap: anywhere`, `word-break: normal`, `text-wrap: balance`, no nowrap/ellipsis), so even unbroken long words stay fully visible without horizontal overflow; no genre is special-cased. `decorateGenreTile` keeps the existing entrance and tracks pointer/focus independently: paired mouse/pointer events are idempotent, only the last active source leaving eases the tile back to rest, duplicate exits do not re-cancel, and re-entry within `GENRE_TILE_EXIT_MS` resumes without replaying the entrance. Reduced motion short-circuits the JS motion and the CSS block disables the tile/ambient transitions; keyboard focus still activates/releases. The bounded, ordered collection response is paginated client-side into fixed 25-card pages with no selectable page size; the final page may hold 1–24 cards, previous/next disabled states and `N / M` status are rendered, page navigation reuses the loaded response without another request, and opening another genre resets to page one.
+- Changed files: `genre-collections.js`, `styles.css`, `tests/catalog.test.js`, `PROJECT_MAP.md`, `AGENTS_CHANGELOG.md`
+- Changed functions/classes: `genre-collections.js` adds `COLLECTION_PAGE_SIZE` (25), `GENRE_TILE_EXIT_MS` (380), `collectionPageCount`, `collectionPageMovies`, `renderCollectionCards`, `clearCollectionPagination`, `renderCollectionPagination`, `goToCollectionPage`; updates `decorateGenreTile` (`pointerInside`/`focusInside`/`isActiveState`/`exitEndsAt`, `move`/`rest`/`setPointerInside`/`setFocusInside`), `renderCollectionResults`, `renderCollectionError`, `renderCollection` and the public export (`pageSize`/`PAGE_SIZE`/`COLLECTION_PAGE_SIZE`). `styles.css` adds `.genre-card-title` wrapping, `.collection-pagination`/`.collection-page-status`/disabled-button styling and reduced-motion overrides. `tests/catalog.test.js` adds focused regressions for long-label DOM/CSS, hover/focus entrance and smooth non-restarting exit, reduced motion/keyboard focus, and 25-card pages for 7/25/52/100-item collections, navigation/disabled states, a shorter final page, no refetch and genre-change reset.
+- Checks actually run: no project shell/test command was executed in this journal-only step, so no passed/total counts are available; source inspection only confirmed the 25-card page slice, pager wiring, wrapping CSS, pointer/focus state machine and the new test cases. Browser layout/hover timing and visual overflow were not verified in a browser.
+- Tester/reviewer: no independent Qwen tester or Gemini reviewer outcome was supplied or run for this entry; no approval is claimed.
+- Limitations / next steps: run `npm ci`, `npm run lint`, `npm run coverage` and the read-only tester/reviewer against this scoped diff before accepting the task; no commit, push, merge, deploy, publish or CI was performed.
+- PROJECT_MAP.md: updated with the 25-title client-side pagination contract, generic label wrapping, pointer/focus motion and reduced-motion behavior, and the corresponding test mapping.
+
 ## 2026-12-06T01:46:41+03:00 — openai/gpt-6.2-sol
 
 - Task ID: treviewer-modal-ui-extraction-phase15

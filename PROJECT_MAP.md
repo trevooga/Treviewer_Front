@@ -95,7 +95,7 @@ app.js owns:  DOM helpers, API client, session lifecycle, shared state, global
               `renderAccount` route adapter and the thin
               `renderFavoritesTab`/`renderMarksTab`/`renderFriendsTab` adapters.
               Genre collection route recognition, titles, fetching, rendering,
-              collection filters, cards and pagination semantics live in
+              collection cards and fixed 25-card client-side pages live in
               genre-collections.js; app.js keeps the route dispatch calls and
               thin compatibility adapters. Catalog search-form construction,
               the filter panel/inputs/chips and base filter reset live in
@@ -200,8 +200,9 @@ fallback marks, and friends list tabs have moved to
 flow have moved to `account-shell.js`; `app.js` keeps only routing and the thin
 `renderAccount`/`renderFavoritesTab`/`renderMarksTab`/`renderFriendsTab`
 adapters plus the frozen-core wiring. Genres, collection routing helpers,
-fetching, rendering, collection filters, cards, error states, and abort/stale
-guards have moved to `genre-collections.js`; `app.js` keeps global hash parsing,
+fetching, rendering, collection cards, fixed 25-card client-side pagination,
+error states, and abort/stale guards have moved to `genre-collections.js`;
+`app.js` keeps global hash parsing,
 collection route dispatch through the feature, the thin historical adapters, and
 the frozen-core wiring. Catalog search-form construction, the filter panel,
 numeric inputs, chips and base filter reset have moved to
@@ -508,25 +509,31 @@ static `COPY` list, the release static archive, `index.html`, and `tests/setup.j
 all include `account-shell.js` exactly once after `account-tabs.js` and before
 `app.js`.
 
-### `genre-collections.js` (698 lines) — genre collections routes, fetching and rendering
+### `genre-collections.js` (1,192 lines) — genre collections routes, fetching, rendering and pages
 Feature module (`name: "genreCollections"`), registered via `TREVIEWER_FEATURES`
 and loaded after `account-shell.js`, before `app.js`. It owns genre constants,
 collection route recognition and titles, the collections index, the genre detail
-page, the exact collection fetch, response normalization, movie cards, loading/
-empty/error states, and abort/stale-route guards. `app.js` still owns global hash
-parsing, route dispatch, document titles, header, and the thin modal adapters.
+page, the exact collection fetch, response normalization, movie cards, fixed
+25-card client-side pages with previous/next controls, loading/empty/error
+states, and abort/stale-route guards. `app.js` still owns global hash parsing,
+route dispatch, document titles, header, and the thin modal adapters.
 
 **Public contract:** the module returns `{ name: "genreCollections", ... }` with
 `matchRoute(hash)` and `titleForRoute(route)` for app routing;
 `renderCollections()`/`renderIndex()` and
 `renderCollection(genre)`/`renderDetail(genre)` for the two pages;
 `fetchCollection(genre, signal)`, `normalizeCollectionMovies(result)`,
-`renderCollectionResults(result)`, `renderCollectionError(error, genre)`,
+`renderCollectionResults(result, context)`, `renderCollectionError(error, genre)`,
 `cancelCollectionRequest()`/`cancelRequest()`, `genreSlug(genre, index)`,
 `collectionHash(genre)`, `buildCollectionParams(genre)`, plus the frozen genre
-lists/caps (`genres`/`COLLECTION_GENRES`, `limit`/`COLLECTION_LIMIT`,
-`minYear`/`COLLECTION_MIN_YEAR`). `matchRoute` returns `null` for non-collection
-hashes so `app.js` can continue parsing.
+lists/caps/sizes (`genres`/`COLLECTION_GENRES`, `limit`/`COLLECTION_LIMIT`,
+`pageSize`/`PAGE_SIZE`/`COLLECTION_PAGE_SIZE`, `minYear`/`COLLECTION_MIN_YEAR`).
+`renderCollectionResults` accepts an optional context (`grid`, `pagination`,
+`genre`, `requestId`); `collectionPageCount`, `collectionPageMovies`,
+`renderCollectionCards`, `renderCollectionPagination`,
+`clearCollectionPagination` and `goToCollectionPage` are module-internal.
+`matchRoute` returns `null` for non-collection hashes so `app.js` can continue
+parsing.
 
 **Injected dependencies (exact `core` destructuring):**
 `CONFIG`, `state`, `api`, `node`, `button`, `clear`, `$`, `setMain`, `cleanText`,
@@ -539,16 +546,17 @@ mutable globals; its abort controller and request id are module-local.
 
 | Area | Lines | Key functions / behavior |
 | --- | --- | --- |
-| Constants / route patterns | 8–51 | `MAX_GENRE_LENGTH = 48`, `COLLECTION_LIMIT = 100`, `COLLECTION_MIN_YEAR = 1990`, 26 fallback genres, `GENRE_SLUGS`, the `#/collections/<genre>` and `#/collection/<genre>` patterns |
-| Feature setup / module state | 53–89 | exact core destructuring; genres come from `CONFIG.filterOptions.genres` with the fallback list; module-local `collectionAbort` and `collectionRequestId` |
-| Route recognition / titles | 91–170 | `genreSlug` (91), `collectionHash` (95: `encodeURIComponent`), safe decode (99), `normalizeGenre` slug/case handling (109), `matchRoute` (125: both collection paths, trailing slash, `?genre=`, empty query returns `null`), `titleForRoute` (157) |
-| Abort / stale guards | 172–200 | `cancelCollectionRequest` (172) increments the request id and aborts; `isCollectionView` (181) requires the same request id, current `#/collection/<genre>` route and `#movie-grid`; `setCollectionStatus` (192) updates both visible counts |
-| Genre tiles / ambient | 202–324 | `decorateGenreTile` (206) and `createCollectionAmbient` (291) add per-tile accent/animation only, with `prefers-reduced-motion` respected |
-| Collections index | 326–414 | `renderCollections` (326): cancels stale collection/search work, clears preview/debounce, renders `#collections-grid` from all 26 genres, updates the hash on click, and calls `setMain` |
-| Params / fetch / normalize | 416–463 | `buildCollectionParams` (416) emits exactly `genre=<encodeURIComponent(genre)>`; `fetchCollection` (424) calls `GET /api/v1/movies/collections?...` with `auth:false` and the supplied signal; `normalizeCollectionMovies` (433) accepts `docs`/`movies`/`items`/bare arrays, drops invalid/duplicate ids and caps at 100 while preserving order |
-| Results / error | 465–523 | `renderCollectionResults` (465) replaces `#movie-grid` with cards or the Russian empty state and updates the count; `renderCollectionError` (502) renders the API error plus a retry button that calls `renderCollection(genre)` |
-| Load / detail render | 525–669 | `loadCollection` (525) awaits the fetch, ignores aborted or stale results, then renders success/error; `renderCollection` (553) validates the genre against the supported set, cancels prior work, builds the loading skeleton/heading/count/back link, `setMain`, shows the Russian unknown-genre error without a request, or starts `loadCollection` |
-| Feature export | 671–697 | returns the public contract above and pushes into `TREVIEWER_FEATURES` |
+| Constants / route patterns | 8–53 | `MAX_GENRE_LENGTH = 48`, `COLLECTION_LIMIT = 100`, `COLLECTION_PAGE_SIZE = 25`, `COLLECTION_MIN_YEAR = 1990`, `GENRE_TILE_EXIT_MS = 380`, 26 fallback genres, `GENRE_SLUGS`, the `#/collections/<genre>` and `#/collection/<genre>` patterns |
+| Feature setup / module state | 55–177 | exact core destructuring; genres come from `CONFIG.filterOptions.genres` with the fallback list; request/view state; shared `matchMedia` change listener cancels tile and ambient WAAPI when reduced motion is enabled and prunes disconnected handlers |
+| Route recognition / titles | 179–259 | `genreSlug` (179), `collectionHash` (183: `encodeURIComponent`), safe decode/normalization, `matchRoute` (213), `titleForRoute` (245) |
+| Abort / stale guards | 260–293 | `cancelCollectionRequest` (260) drops `collectionView`, increments request id and aborts; `isCollectionView` (270) requires the same request, current route and `#movie-grid`; `setCollectionStatus` (281) updates visible counts |
+| Genre tiles / ambient | 295–642 | `decorateGenreTile` (295) adds wrapping title, idempotent pointer/focus motion, captures the rendered transform before canceling WAAPI and defers the CSS rest transition one frame; re-entry cancels deferred rest. Live reduced-motion changes cancel active tile/ambient animations. `createCollectionAmbient` (590) adds the animated background |
+| Collections index | 643–733 | `renderCollections` (643): cancels stale collection/search work, clears preview/debounce, renders `#collections-grid` with `.genre-card-title` labels, updates the hash on click and calls `setMain` |
+| Params / fetch / normalize | 734–782 | `buildCollectionParams` (734), `fetchCollection` (742) calls the unchanged `GET /api/v1/movies/collections?...` with `auth:false` and signal; `normalizeCollectionMovies` (751) accepts `docs`/`movies`/`items`/bare arrays, drops invalid/duplicate ids and caps at 100 while preserving order |
+| Page helpers | 783–907 | `collectionPageCount` (783), `collectionPageMovies` (790), `renderCollectionCards` (796), `clearCollectionPagination` (808), `renderCollectionPagination` (818), `goToCollectionPage` (878: clamps, re-renders without fetching and closes preview) |
+| Results / error | 908–988 | `renderCollectionResults` (908) builds page-one `collectionView` or the Russian empty state, renders up to 25 cards plus pager and updates count; `renderCollectionError` (963) renders API error/retry and clears pager |
+| Load / detail render | 989–1161 | `loadCollection` (989) awaits fetch and ignores aborted/stale results; `renderCollection` (1027) validates the genre, cancels prior work, builds the loading shell and starts the request |
+| Feature export | 1162–1192 | returns the public contract above and pushes into `TREVIEWER_FEATURES` |
 
 **Routes / behavior:** `#/collections` renders the local genre index without any
 API call. `#/collections/<genre>`, `#/collection/<genre>`,
@@ -563,24 +571,60 @@ but no collection request. Genre tiles and the back link use hashes without a
 full reload. Cards keep the existing movie-card interaction/navigation and link
 to `#/movie/<id>`.
 
-**API / cache / pagination semantics:** the only collection endpoint is exactly
-`GET /api/v1/movies/collections?genre=<encoded genre>` with `auth:false`; the
-server applies the 1990 year/rating filters and 100-title cap. The module sends
-no page/limit/sort parameters, adds no pagination, keeps provider order and caps
-at 100 unique positive ids. There is no client cache: re-entering a genre fetches
-fresh results. A 401 is an ordinary public failure (handled by
-`readApiError`/retry) and does not end the signed-in session. Loading shows 10
-skeletons; empty and API-error states are the existing Russian messages; the
-retry control repeats the request for the same genre.
+**Labels / tile motion:** every tile renders its genre inside
+`.genre-card-title`, which is a block with `min-width: 0`, `max-width: 100%`,
+`overflow-wrap: anywhere`, `word-break: normal` and `text-wrap: balance`, so long
+or unbroken labels wrap and stay fully visible instead of overflowing
+horizontally; there is no per-genre title rule. `decorateGenreTile` keeps the
+existing entrance effect and tracks pointer and focus independently
+(`pointerInside`/`focusInside`): paired mouse/pointer enter/leave events are
+idempotent and only the last source leaving returns the tile to rest. If WAAPI
+is mid-flight, the current rendered transform is committed/captured before
+cancelling the animation, then cleared on the next animation frame so the CSS
+`.38s` transition eases from the captured position to rest. Re-entry cancels
+that deferred reset without replaying the entrance. A shared `matchMedia`
+change listener cancels active tile and ambient WAAPI animations and clears
+motion state when `prefers-reduced-motion` becomes `reduce`; CSS also disables
+transitions/animations. Keyboard focus still activates and releases the tile.
+Stubbed tests cover transform handoff and live preference changes, but jsdom
+cannot verify rendered motion continuity. No hover/focus path sends a request.
+
+**API / cache / pagination semantics:** the only collection endpoint remains
+exactly `GET /api/v1/movies/collections?genre=<encoded genre>` with `auth:false`;
+the server applies the 1990 year/rating filters and 100-title cap. The module
+sends no page/limit/sort/pagination parameters and keeps provider order, capping
+at 100 unique positive ids. Client-side pagination is a UI concern over that
+bounded, ordered response: `renderCollectionResults` slices it into fixed
+25-card pages (`collectionPageMovies`), shows the first page, and renders a
+previous/status/next pager; the final page holds only the remaining 1–25 cards and
+there is no user-selectable page size. The pager shows `N / M` with
+`Страница N из M`, disables `← Назад` on the first page and `Вперёд →` on the
+last, and page changes reuse the already loaded collection
+(`goToCollectionPage` re-renders and never refetches). Opening another genre
+builds a fresh `collectionView` at page 1, so pagination resets. There is no
+client cache: re-entering a genre fetches fresh results. A 401 is an ordinary
+public failure (handled by `readApiError`/retry) and does not end the signed-in
+session. Loading shows 10 skeletons; empty and API-error states are the existing
+Russian messages and hide the pager; the retry control repeats the request for
+the same genre.
 
 **Async safety / packaging:** leaving a collection route aborts its request
 (`navigate` calls `cancelCollectionRequest`), and each new collection cancels the
 previous one; a late success or failure also checks the module request id, the
 current route/genre and the presence of `#movie-grid`, so it cannot overwrite a
-different genre, the collections index, the catalog or an account page. All text
+different genre, the collections index, the catalog or an account page. Page
+navigation additionally requires the same `collectionView`, request id, route
+and connected grid, and closes an open preview before re-rendering. All text
 uses `node({ text })`/`textContent`; no `innerHTML` was added.
 `tests/catalog.test.js` covers every route/alias, encoding, unknown/invalid
-genres, index/detail requests, query/auth/signal, order/cap/no pagination,
+genres, index/detail requests, query/auth/signal, generic long-label wrapping
+plus the relevant `.genre-card-title` CSS, hover/focus entrance and smooth exit
+without restarting, mid-entrance transform handoff/re-entry, dynamic reduced-
+motion cancellation for tile and ambient WAAPI, keyboard focus and reduced-
+motion CSS/behavior,
+order/100-film cap, 25-card pages across fewer-than-25, exactly-25 and
+more-than-25 records (including a shorter final page), navigation and disabled
+boundaries, page reset when changing genre, no refetch during page navigation,
 loading/empty/error/retry, no client cache, late success/failure and abort
 guards, card navigation, and packaging. `package.json` lint/coverage, the Docker
 static `COPY` list, the release static archive, `index.html`, and `tests/setup.js`
@@ -1187,7 +1231,7 @@ and decrypts locally. Cursors use PostgreSQL timestamp precision + message id.
 Stream is closed when the tab is hidden/offline; polling fallback is 60 s.
 Any reverse proxy must disable buffering for this endpoint.
 
-### `styles.css` (1,231 lines) — all styling
+### `styles.css` (1,292 lines) — all styling
 Single stylesheet. Two value blocks: dark tokens on `:root`, light overrides on
 `:root[data-theme="light"]`. Theme is toggled by `applyTheme` in `app.js`.
 
@@ -1210,7 +1254,7 @@ Single stylesheet. Two value blocks: dark tokens on `:root`, light overrides on
 | Messages | 753–810 |
 | Notifications | 811–831 |
 | Share | 832–862 |
-| Genre collections (tiles, accents, ambient background) | 863–1186 |
+| Genre collections (wrapping labels, tiles, accents, ambient background, fixed 25-card pager) | 863–1246 |
 | Performance (content-visibility etc.) | 1187–1231 |
 
 Change here when: any visual/layout/responsive behavior. Prefer editing existing
@@ -1237,7 +1281,7 @@ Brand mark + favicon used via CSS `mask` and `link rel="icon"`.
 - `comments.test.js` — 19 tests: feature registration and the `render`/`validate` contract; script and harness load order; root/reply rendering with ownership-sensitive actions, reply ordering and the two-visible-replies reveal; guest prompt through the real auth adapter; 1/300-Unicode validation, control-character stripping and counters; successful root/reply/edit/delete requests and DOM changes; API failures preserving errors, text and re-enabled controls; comments-fetch failure still rendering the movie with the empty state; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY` and the release archive.
 - `auth.test.js` — 7 tests: feature registration and public `open`; opening through the real `#auth-button` adapter and switching via `.auth-switch button`; username/password/display-name validation with no requests; successful login contract, session, `login` event, modal close, social and route refresh; successful registration → login transition; API error display and submit re-enable; and static packaging checks for script order, CI scripts, Docker and the release archive.
 - `api.test.js` — API client, CSRF/cookie headers, error mapping, stale session restore.
-- `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape; the `catalogControls` contract and search/filter behavior: registration, sanitization/max-length/space preservation, debounce scheduling, immediate submit, page reset, search delegation and heading focus; every filter group/option/label, numeric boundaries, chip add/remove/duplicate/20-item cap, apply, and full reset retaining page size. Also the `catalogPage` composition contract: single registration and route delegation through the app adapter with injected form adapters, exact Russian DOM before health/search, loading skeletons and awaited search/`skipHealth`, cleanup order, page-size select/stepper values/boundaries/status/page reset/search delegation without new persistence, and both grid/list transitions with class/state/preview positioning/localStorage/`aria-pressed`. Also the `catalogSearch` execution contract: registration and app adapters; search parameter/query generation and order, URL encoding, `auth:false`, filter validation/error paths; cache hit/miss/key/invalid-data/invalidation and debounce cancellation; abort/stale/route-transition guards; results DOM/order/count and preview integration through injected adapters; page fetch behavior and pagination boundaries/reset/delegation. Plus the genre-collections contract/routes: index/detail aliases, encoded and malformed genres, unknown/invalid genre handling, titles/navigation, exact `GET /api/v1/movies/collections?genre=` with `auth:false` and an abort signal, loading/empty/error/retry, provider order/100-film cap/no pagination, no client cache/fresh refetch, late success/failure and route-switch abort guards, and movie-card navigation. Shared script loading and packaging assertions live in `tests/feature-packaging.test.js` to keep this behavior suite focused.
+- `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape; the `catalogControls` contract and search/filter behavior: registration, sanitization/max-length/space preservation, debounce scheduling, immediate submit, page reset, search delegation and heading focus; every filter group/option/label, numeric boundaries, chip add/remove/duplicate/20-item cap, apply, and full reset retaining page size. Also the `catalogPage` composition contract: single registration and route delegation through the app adapter with injected form adapters, exact Russian DOM before health/search, loading skeletons and awaited search/`skipHealth`, cleanup order, page-size select/stepper values/boundaries/status/page reset/search delegation without new persistence, and both grid/list transitions with class/state/preview positioning/localStorage/`aria-pressed`. Also the `catalogSearch` execution contract: registration and app adapters; search parameter/query generation and order, URL encoding, `auth:false`, filter validation/error paths; cache hit/miss/key/invalid-data/invalidation and debounce cancellation; abort/stale/route-transition guards; results DOM/order/count and preview integration through injected adapters; page fetch behavior and pagination boundaries/reset/delegation. Plus the genre-collections contract/routes: index/detail aliases, encoded and malformed genres, unknown/invalid genre handling, titles/navigation, exact `GET /api/v1/movies/collections?genre=` with `auth:false` and an abort signal, loading/empty/error/retry, provider order/100-film cap, generic long-label wrapping (`.genre-card-title` DOM/class plus the relevant CSS), smooth hover/focus exit without restarting and reduced-motion suppression, fixed 25-card client-side pages across fewer-than-25/exactly-25/more-than-25 records with a shorter final page, previous/next navigation and disabled boundaries, page reset when changing genre, no refetch during page navigation, no user-selectable page size, no client cache/fresh refetch, late success/failure and route-switch abort guards, and movie-card navigation. Shared script loading and packaging assertions live in `tests/feature-packaging.test.js` to keep this behavior suite focused.
 - `player.test.js` — player feature registration and the `render` contract through both `ext.player` and the `app.createPlayerSection` adapter; automatic movie-page placement under the detail hero; exact `GET /api/v1/movies/:id/player` path with `auth:false` and no logout on 401; trusted origin acceptance plus malformed/non-HTTP(S)/untrusted rejection; all iframe security attributes and cleaned title; loading/failure classes and invalid-ID behavior; the Russian load fallback; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY`, and the release archive. It also covers the `movieDetail` feature registration/adapter delegation, hero title/alternative/metadata/ratings/description/poster bounds and favorite/share/profile integration, people ordering/18-person cap/safe photos/fallbacks/empty state, fallback mark picker state/labels/signed-in and guest notes/callbacks, movie route composition and watch focus, and `movie-detail.js` loading/packaging exactly once before `social-state.js` and `app.js`. It now also covers the `moviePage` feature registration and thin `app.renderMovie` delegation; loading and exact movie/comments requests with `auth:false`; optional comments failure; stale route responses; successful DOM composition order and the review-versus-mark/tag fallback; watch focus/scroll; signed-in social refresh; movie failure/retry; and unchanged route behavior. `tests/feature-packaging.test.js` owns the shared exact-once script-order, lint/coverage, Docker and release checks for `movie-page.js`.
 - `social-state.test.js` — 12 focused tests for the `socialState` feature: exactly-once registration and all four app-adapter delegations; signed-out no-op refresh and signed-in valid/invalid favorite/mark records with exact `?page=1&limit=50` requests; 401 warning suppression versus other refresh failure logging; favorite PUT/DELETE, state/control/toast updates, API failure and invalid-id/guest auth prompt; mark validation, exact `{ mark }` PUT body, picker/note/toast success and failure, guest/invalid marks; and movie-route refresh updating `#mark-note`/`#mark-picker` without changing the hash or route.
 - `modal-ui.test.js` — 13 focused `modalUI` tests: exactly-once registration and the five app-adapter delegations; header/role/ARIA/wide composition and the close button; initial-focus priority and fallbacks; background inerting/exclusion/preserved inertness; replacing an open modal without recapturing state; connected/disconnected trigger focus restoration; interior/backdrop click and idempotent close; Escape closing only an open modal; confirm success/error/API formatting/retry and non-API fallback; and real auth/profile caller behavior. Shared script order and exactly-once package wiring checks live in `tests/feature-packaging.test.js`.
@@ -1291,9 +1335,9 @@ Agent tooling/instructions only. **Not part of the shipped app**; ignore when ed
 | Hash | `kind` | Rendered by | Auth |
 | --- | --- | --- | --- |
 | `#/` | `catalog` | `renderCatalog` adapter (`app.js:1061`) → `ext.catalogPage.render` (`catalog-page.js:46`) | public |
-| `#/collections` | `collections` | `renderCollections` adapter (`app.js:1030`) → `ext.genreCollections.renderCollections` (`genre-collections.js:326`) | public |
-| `#/collections/<genre>` | collection | `renderCollection` adapter (`app.js:1054`) → `ext.genreCollections.renderCollection` (`genre-collections.js:553`) | public |
-| `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; aliases and encoding handled by `ext.genreCollections.matchRoute` (`genre-collections.js:125`) | public |
+| `#/collections` | `collections` | `renderCollections` adapter (`app.js:1030`) → `ext.genreCollections.renderCollections` (`genre-collections.js:422`) | public |
+| `#/collections/<genre>` | collection | `renderCollection` adapter (`app.js:1054`) → `ext.genreCollections.renderCollection` (`genre-collections.js:805`) | public |
+| `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; aliases and encoding handled by `ext.genreCollections.matchRoute` (`genre-collections.js:128`) | public |
 | `#/movie/<id>` | `movie` | `renderMovie` adapter (`app.js:1211`) → `ext.moviePage.render` (`movie-page.js:48`) composes `ext.movieDetail`, `ext.player`, `ext.profile`, and `ext.comments` callbacks | public |
 | `#/movie/<id>/watch` | `movie` (+`watch`) | `ext.moviePage.render`, scrolls/focuses the player section | public |
 | `#/user/<id>` | `user` | `ext.profile.renderUser` (`profile.js:188`) | public |
@@ -1347,7 +1391,7 @@ All paths are relative (`CONFIG.apiBaseUrl`), responses unwrapped from `{ data }
 | Auth | `POST /api/v1/auth/login`, `POST /api/v1/auth/register` (owned by `auth.js`), `POST /api/v1/auth/logout` |
 | Me | `GET /api/v1/me` (account shell refresh) |
 | Catalog | `GET /api/v1/movies/search` (owned by `catalog-search.js`; `query,page,limit,year_from,year_to,rating_from,rating_to,genre,country,type,sort`) |
-| Collections | `GET /api/v1/movies/collections?genre=<encoded genre>` (owned by `genre-collections.js`, `auth:false`; no pagination parameters) |
+| Collections | `GET /api/v1/movies/collections?genre=<encoded genre>` (owned by `genre-collections.js`, `auth:false`; no pagination parameters — the up-to-100 result is paged client-side in fixed 25-card pages) |
 | Movie | `GET /api/v1/movies/:id`, `GET /api/v1/movies/:id/comments` (initial fetch in `movie-page.js`, `auth:false`), `GET /api/v1/movies/:id/player` (owned by `player.js`, `auth:false`) |
 | Comments | `POST /api/v1/movies/:id/comments`, `PATCH/DELETE /api/v1/comments/:id` |
 | Profile/users | `GET /api/v1/users/:id`, `GET /api/v1/users/:id/public-key` |
@@ -1391,7 +1435,7 @@ README's endpoint table is the canonical high-level list.
 | Catalog search execution/API/cache/pagination | `catalog-search.js` `buildSearchParams` (`91`), `searchMovies` (`160`), cache helpers (`202`/`217`), `fetchCatalogPage` (`265`), `renderSearchResults` (`343`), `renderPagination` (`433`); adapters `searchMovies`/`validateSearchFilters`/`renderSearchResults` (`app.js:1121–1131`) |
 | Catalog results/preview/cards | `catalog-search.js` `renderSearchResults` (`343`); `catalog-cards.js` `openCatalogPreview`, `posterElement`, `createMovieCard`; app adapters at `app.js:1086–1152` |
 | Missing catalog fields or posters | `catalog-search.js` `isCompleteCatalogMovie` (`326`); `app.js` `posterUrls` (`1106`); `catalog-cards.js` poster render/fallback; `tests/catalog.test.js` |
-| Genre collections | `genre-collections.js` `matchRoute` (`125`), `titleForRoute` (`157`), `renderCollections` (`326`), `buildCollectionParams` (`416`), `fetchCollection` (`424`), `normalizeCollectionMovies` (`433`), `renderCollectionResults` (`465`), `renderCollectionError` (`502`), `renderCollection` (`553`); adapters `app.js:1018–1054`; `tests/catalog.test.js` |
+| Genre collections | `genre-collections.js` `decorateGenreTile` (`295`: wrapping, pointer/focus and WAAPI handoff), `handleMotionPreference` (`104`), `createCollectionAmbient` (`590`), `matchRoute` (`213`), `titleForRoute` (`245`), `renderCollections` (`643`), `fetchCollection` (`742`), `normalizeCollectionMovies` (`751`), `collectionPageCount` (`783`), `renderCollectionPagination` (`818`), `goToCollectionPage` (`878`), `renderCollectionResults` (`908`), `renderCollectionError` (`963`), `renderCollection` (`1027`); adapters `app.js:1018–1054`; `tests/catalog.test.js` |
 | Movie page loading/composition/layout | `movie-page.js` `render` (`48`), loading shell (48–64), exact movie/comments requests (66–87), stale guard (89–95), composition order (97–133), watch/social (135–143), error/retry (144–168); adapter `renderMovie` (`app.js:1211–1213`); `movie-detail.js` `createDetailHero` (`28`), `createPeople` (`244`), `createMarkSection` (`367`); app adapters `app.js:1215–1225`; `tests/player.test.js` |
 | Player blank/untrusted | `player.js` `render` (`25`), `fetchPlayerUrl` (`58`), `createPlayerFrame` (`79`), `loadPlayer` (`93`); adapter `createPlayerSection` (`app.js:1256–1258`); `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
 | Comments/replies/edit/delete | `comments.js` `render` (`28`), `buildCommentTree` (`152`), `createCommentThread` (`178`), `openReplyForm` (`211`), `createCommentForm` (`296`), `validate` (`379`), `editComment` (`447`), `deleteComment` (`510`); adapter `validateComment` (`app.js:1251–1253`); `tests/comments.test.js` |

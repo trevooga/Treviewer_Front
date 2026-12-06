@@ -2,6 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { app, document, window, calls, json, mockApi, resetApi, flush, waitFor } = require("./setup");
 
 function film(id, extra = {}) {
@@ -439,6 +441,68 @@ function collectionResponse(docs, extra = {}) {
     });
 }
 
+function collectionCards() {
+    return [...document.querySelectorAll("#movie-grid .movie-card")];
+}
+
+function collectionCardHrefs() {
+    return collectionCards().map((card) => card.getAttribute("href"));
+}
+
+function collectionPagerControls() {
+    const pager = document.querySelector("#collection-pagination");
+
+    return pager
+        ? {
+              pager,
+              prev: pager.querySelector(".collection-pagination-prev"),
+              next: pager.querySelector(".collection-pagination-next"),
+              status: pager.querySelector(".collection-pagination-status"),
+          }
+        : {};
+}
+
+function stylesheetSource() {
+    return fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+}
+
+function cssBlocks(selector, source = stylesheetSource()) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g");
+
+    return [...source.matchAll(pattern)].map((match) => match[1]);
+}
+
+function reducedMotionCss(source = stylesheetSource()) {
+    const marker = "@media (prefers-reduced-motion: reduce)";
+    const blocks = [];
+    let start = source.indexOf(marker);
+
+    while (start !== -1) {
+        const open = source.indexOf("{", start);
+        let depth = 0;
+        let end = open;
+
+        for (let index = open; index < source.length; index += 1) {
+            if (source[index] === "{") {
+                depth += 1;
+            } else if (source[index] === "}") {
+                depth -= 1;
+
+                if (depth === 0) {
+                    end = index;
+                    break;
+                }
+            }
+        }
+
+        blocks.push(source.slice(open, end + 1));
+        start = source.indexOf(marker, end + 1);
+    }
+
+    return blocks.join("\n");
+}
+
 test("opening the home page does not fetch a genre collection or load posters", async () => {
     resetApi();
 
@@ -498,6 +562,491 @@ test("the collections tab sits beside the brand and renders all 26 genres lazily
 
     tiles[0].dispatchEvent(new window.Event("mouseleave"));
     tiles[0].blur();
+});
+
+test("long genre labels stay complete in the wrapping title element", async () => {
+    resetApi();
+    await openCollections();
+
+    const genre = "короткометражка";
+    const tile = genreButton(genre);
+    const title = tile?.querySelector(".genre-card-title");
+
+    assert.ok(tile, "the long genre tile is missing");
+    assert.ok(title, "the genre tile must use the wrapping title element");
+    assert.ok(title.classList.contains("genre-card-title"));
+    assert.equal(title.textContent, genre);
+    assert.equal(tile.getAttribute("aria-label"), `Открыть подборку «${genre}»`);
+    assert.equal(tile.title, `Подборка «${genre}»`);
+
+    /*
+     * jsdom cannot lay out text, so inspect the real stylesheet instead of
+     * claiming the label was visually measured inside the tile.
+     */
+    const titleCss = cssBlocks(".genre-card-title").join("\n");
+
+    assert.match(titleCss, /display:\s*block/);
+    assert.match(titleCss, /max-width:\s*100%/);
+    assert.match(titleCss, /min-width:\s*0/);
+    assert.match(titleCss, /overflow-wrap:\s*anywhere/);
+    assert.match(titleCss, /word-break:\s*normal/);
+    assert.doesNotMatch(titleCss, /white-space:\s*nowrap/);
+    assert.doesNotMatch(titleCss, /text-overflow:\s*ellipsis/);
+});
+
+test("genre tile hover and focus share one entrance and ease back without restarting", async () => {
+    resetApi();
+    await openCollections();
+
+    const tile = genreButton("триллер");
+    const animations = [];
+    const originalDateNow = Date.now;
+    const originalAnimate = tile?.animate;
+    let now = 1_000_000;
+    let cancellations = 0;
+
+    assert.ok(tile);
+    Date.now = () => now;
+    tile.animate = (keyframes, options) => {
+        const animation = {
+            keyframes,
+            options,
+            cancel() {
+                cancellations += 1;
+            },
+        };
+
+        animations.push(animation);
+        return animation;
+    };
+
+    try {
+        tile.dispatchEvent(new window.Event("mouseenter"));
+        tile.dispatchEvent(new window.Event("pointerenter"));
+        tile.dispatchEvent(
+            new window.MouseEvent("mouseover", {
+                relatedTarget: document.body,
+            })
+        );
+
+        assert.ok(tile.classList.contains("is-hovered"));
+        assert.equal(
+            animations.length,
+            1,
+            "paired pointer events must not restart the entrance"
+        );
+        assert.match(tile.style.transform, /translateY\(-7px\)/);
+        assert.match(tile.style.transition, /transform \.38s/);
+        assert.match(tile.style.transition, /box-shadow \.38s/);
+
+        tile.focus();
+        assert.equal(animations.length, 1);
+
+        tile.dispatchEvent(new window.Event("mouseleave"));
+        tile.dispatchEvent(new window.Event("pointerleave"));
+        tile.dispatchEvent(
+            new window.MouseEvent("mouseout", {
+                relatedTarget: document.body,
+            })
+        );
+
+        assert.ok(
+            tile.classList.contains("is-hovered"),
+            "focus must keep the tile active after pointer exit"
+        );
+        assert.equal(cancellations, 0);
+
+        tile.blur();
+
+        assert.equal(tile.classList.contains("is-hovered"), false);
+        assert.match(
+            tile.style.transform,
+            /translateY\(-7px\)/,
+            "mid-entrance exit must hold a rendered transform before easing back"
+        );
+        assert.equal(tile.style.boxShadow, "");
+        assert.equal(cancellations, 1, "exit must cancel the entrance animation");
+
+        await flush(30);
+        assert.equal(
+            tile.style.transform,
+            "",
+            "the deferred rest must settle the tile after the transition starts"
+        );
+
+        tile.dispatchEvent(new window.Event("mouseleave"));
+        tile.dispatchEvent(new window.Event("pointerleave"));
+        assert.equal(
+            cancellations,
+            1,
+            "duplicate exit events must not cancel the exit again"
+        );
+
+        now += 50;
+        tile.dispatchEvent(new window.Event("mouseenter"));
+
+        assert.ok(tile.classList.contains("is-hovered"));
+        assert.equal(
+            animations.length,
+            1,
+            "re-entry during the exit transition must not restart the entrance"
+        );
+
+        tile.dispatchEvent(new window.Event("mouseleave"));
+        now += 400;
+        tile.dispatchEvent(new window.Event("mouseenter"));
+
+        assert.equal(
+            animations.length,
+            2,
+            "a fresh entrance after the exit window may animate again"
+        );
+    } finally {
+        tile.dispatchEvent(new window.Event("mouseleave"));
+        tile.dispatchEvent(new window.Event("pointerleave"));
+        tile.blur();
+        Date.now = originalDateNow;
+
+        if (originalAnimate === undefined) {
+            delete tile.animate;
+        } else {
+            tile.animate = originalAnimate;
+        }
+    }
+});
+
+test("mid-entrance exit hands the rendered transform to the transition and re-entry cancels the deferred rest", async () => {
+    resetApi();
+    await openCollections();
+
+    const tile = genreButton("фантастика");
+    const originalAnimate = tile?.animate;
+    const originalDateNow = Date.now;
+    const animations = [];
+    const events = [];
+    const captured = "matrix(1, 0, 0, 1, 0, -6)";
+    let now = 2_000_000;
+    let cancellations = 0;
+    let commits = 0;
+
+    assert.ok(tile);
+    Date.now = () => now;
+    tile.animate = () => {
+        const animation = {
+            cancel() {
+                cancellations += 1;
+                events.push("cancel");
+            },
+            commitStyles() {
+                commits += 1;
+                events.push("commit");
+                tile.style.transform = captured;
+            },
+        };
+
+        animations.push(animation);
+        return animation;
+    };
+
+    try {
+        /*
+         * jsdom cannot interpolate WAAPI or CSS transitions, so this checks
+         * the captured-transform handoff and deferred rest wiring, not actual
+         * pixel continuity between frames in a real browser.
+         */
+        tile.dispatchEvent(new window.Event("pointerenter"));
+        assert.equal(animations.length, 1);
+        assert.match(tile.style.transform, /translateY\(-7px\)/);
+
+        now += 120;
+        tile.dispatchEvent(new window.Event("pointerleave"));
+
+        assert.equal(cancellations, 1, "the active entrance is cancelled once");
+        assert.equal(commits, 1, "the rendered transform is committed before cancel");
+        assert.deepEqual(
+            events,
+            ["commit", "cancel"],
+            "the rendered transform is captured before WAAPI is cancelled"
+        );
+        assert.equal(tile.classList.contains("is-hovered"), false);
+        assert.equal(
+            tile.style.transform,
+            captured,
+            "the exit starts from the captured rendered transform"
+        );
+        assert.match(tile.style.transition, /transform \.38s/);
+
+        await flush(40);
+        assert.equal(tile.style.transform, "", "the deferred rest settles");
+
+        now += 400;
+        tile.dispatchEvent(new window.Event("pointerenter"));
+        assert.equal(
+            animations.length,
+            2,
+            "a fresh entrance after the exit window animates again"
+        );
+
+        now += 100;
+        tile.dispatchEvent(new window.Event("pointerleave"));
+        assert.equal(tile.style.transform, captured);
+
+        tile.dispatchEvent(new window.Event("pointerenter"));
+        assert.ok(tile.classList.contains("is-hovered"));
+        assert.equal(
+            animations.length,
+            2,
+            "re-entry must interrupt the pending rest without replaying the entrance"
+        );
+
+        await flush(40);
+        assert.match(
+            tile.style.transform,
+            /translateY\(-7px\)/,
+            "re-entry must cancel the deferred rest"
+        );
+    } finally {
+        tile.dispatchEvent(new window.Event("pointerleave"));
+        Date.now = originalDateNow;
+
+        if (originalAnimate === undefined) {
+            delete tile.animate;
+        } else {
+            tile.animate = originalAnimate;
+        }
+    }
+});
+
+test("mid-flight reduced-motion changes cancel active tile and ambient animations", async () => {
+    resetApi();
+
+    const originalMatchMedia = window.matchMedia;
+    const originalAnimate = window.HTMLElement.prototype.animate;
+    const query = "(prefers-reduced-motion: reduce)";
+    const listeners = new Set();
+    const animations = [];
+    const media = {
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener(type, handler) {
+            if (type === "change") {
+                listeners.add(handler);
+            }
+        },
+        removeEventListener(type, handler) {
+            if (type === "change") {
+                listeners.delete(handler);
+            }
+        },
+        addListener(handler) {
+            listeners.add(handler);
+        },
+        removeListener(handler) {
+            listeners.delete(handler);
+        },
+        dispatchEvent() {
+            return true;
+        },
+    };
+
+    function setReducedMotion(matches) {
+        media.matches = matches;
+
+        for (const handler of [...listeners]) {
+            handler({ matches, media: query });
+        }
+    }
+
+    window.matchMedia = (value) =>
+        value === query
+            ? media
+            : originalMatchMedia.call(window, value);
+    window.HTMLElement.prototype.animate = function () {
+        const animation = {
+            target: this,
+            cancelled: false,
+            cancel() {
+                this.cancelled = true;
+            },
+        };
+
+        animations.push(animation);
+        return animation;
+    };
+
+    try {
+        await openCollections();
+
+        const tile = genreButton("фэнтези");
+        assert.ok(tile, "the collection tile is missing");
+
+        tile.dispatchEvent(new window.Event("pointerenter"));
+
+        const tileAnimation = animations.find(
+            (animation) => animation.target === tile
+        );
+
+        assert.ok(tileAnimation, "the tile entrance animation started");
+        assert.ok(tile.classList.contains("is-hovered"));
+
+        setReducedMotion(true);
+
+        assert.equal(
+            tileAnimation.cancelled,
+            true,
+            "reducing motion must cancel the active tile animation"
+        );
+        assert.equal(tile.classList.contains("is-hovered"), false);
+        assert.equal(tile.style.transform, "");
+        assert.equal(tile.style.boxShadow, "");
+        assert.equal(tile.style.zIndex, "");
+
+        setReducedMotion(false);
+        mockApi("GET /api/v1/movies/collections", () =>
+            collectionResponse([film(9001)])
+        );
+        window.location.hash = "#/collections/драма";
+
+        await waitFor(() => document.querySelector(".collection-ambient"));
+
+        const ambient = document.querySelector(".collection-ambient");
+        const ambientAnimation = animations.find(
+            (animation) => animation.target === ambient
+        );
+
+        assert.ok(ambientAnimation, "the ambient animation started");
+        assert.equal(ambientAnimation.cancelled, false);
+        ambient.style.transform = "translate3d(2%, 2%, 0) scale(1.02)";
+
+        setReducedMotion(true);
+
+        assert.equal(
+            ambientAnimation.cancelled,
+            true,
+            "reducing motion must cancel the active ambient animation"
+        );
+        assert.equal(ambient.style.transform, "");
+    } finally {
+        window.matchMedia = originalMatchMedia;
+
+        if (originalAnimate === undefined) {
+            delete window.HTMLElement.prototype.animate;
+        } else {
+            window.HTMLElement.prototype.animate = originalAnimate;
+        }
+
+        window.location.hash = "#/";
+    }
+});
+
+test("keyboard focus activates a genre tile and releases it back to rest", async () => {
+    resetApi();
+    await openCollections();
+
+    const tile = genreButton("вестерн");
+    const originalAnimate = tile?.animate;
+    let animations = 0;
+    let cancellations = 0;
+
+    assert.ok(tile);
+    tile.animate = () => {
+        animations += 1;
+        return {
+            cancel() {
+                cancellations += 1;
+            },
+        };
+    };
+
+    try {
+        tile.focus();
+
+        assert.equal(document.activeElement, tile);
+        assert.ok(tile.classList.contains("is-hovered"));
+        assert.equal(animations, 1);
+        assert.match(tile.style.transform, /translateY\(-7px\)/);
+
+        tile.blur();
+
+        assert.equal(tile.classList.contains("is-hovered"), false);
+        assert.match(
+            tile.style.transform,
+            /translateY\(-7px\)/,
+            "the keyboard exit must keep the rendered transform for the transition"
+        );
+        assert.equal(cancellations, 1);
+
+        await flush(30);
+        assert.equal(tile.style.transform, "");
+    } finally {
+        tile.blur();
+
+        if (originalAnimate === undefined) {
+            delete tile.animate;
+        } else {
+            tile.animate = originalAnimate;
+        }
+    }
+});
+
+test("reduced-motion preference suppresses genre tile hover animation while CSS keeps transitions off", async () => {
+    resetApi();
+    await openCollections();
+
+    const tile = genreButton("ужасы");
+    const originalMatchMedia = window.matchMedia;
+    const originalAnimate = tile?.animate;
+    let animations = 0;
+
+    assert.ok(tile);
+    tile.animate = () => {
+        animations += 1;
+        return { cancel() {} };
+    };
+    window.matchMedia = (query) => ({
+        matches: /prefers-reduced-motion:\s*reduce/.test(query),
+        media: query,
+        onchange: null,
+        addListener() {},
+        removeListener() {},
+        addEventListener() {},
+        removeEventListener() {},
+        dispatchEvent() {
+            return false;
+        },
+    });
+
+    try {
+        tile.dispatchEvent(new window.Event("mouseenter"));
+        tile.dispatchEvent(new window.Event("pointerenter"));
+        tile.focus();
+        assert.equal(document.activeElement, tile);
+        tile.dispatchEvent(
+            new window.MouseEvent("mouseover", {
+                relatedTarget: document.body,
+            })
+        );
+
+        assert.equal(tile.classList.contains("is-hovered"), false);
+        assert.equal(animations, 0);
+    } finally {
+        tile.dispatchEvent(new window.Event("mouseleave"));
+        tile.dispatchEvent(new window.Event("pointerleave"));
+        tile.blur();
+        window.matchMedia = originalMatchMedia;
+
+        if (originalAnimate === undefined) {
+            delete tile.animate;
+        } else {
+            tile.animate = originalAnimate;
+        }
+    }
+
+    const reducedCss = reducedMotionCss();
+
+    assert.match(reducedCss, /\.genre-card[^{]*\{[^}]*transition:\s*none/);
+    assert.match(reducedCss, /\.genre-card::before\s*\{\s*transform:\s*none/);
 });
 
 test("opening a genre requests only that genre from the collection endpoint and keeps order", async () => {
@@ -836,31 +1385,271 @@ test("a collection 401 is a public failure and does not sign out the signed-in s
     }
 });
 
-test("collection rendering preserves provider order, caps at 100 and adds no pagination", async () => {
+test("collection rendering preserves provider order, caps at 100 and paginates the bounded result at 25", async () => {
     resetApi();
     await openCollections();
 
     const docs = Array.from({ length: 105 }, (_, index) => film(5000 + index, { year: 2000 }));
     docs.splice(3, 0, film(5000));
 
-    mockApi("GET /api/v1/movies/collections", () =>
-        collectionResponse(docs, { total: 200, page: 2, total_pages: 3 })
-    );
+    let fetchCount = 0;
+    mockApi("GET /api/v1/movies/collections", () => {
+        fetchCount += 1;
+        return collectionResponse(docs, { total: 200, page: 2, total_pages: 3 });
+    });
 
     genreButton("драма").click();
 
-    await waitFor(() => document.querySelectorAll("#movie-grid .movie-card").length === 100);
+    await waitFor(() => collectionCards().length === 25);
 
-    const cards = [...document.querySelectorAll("#movie-grid .movie-card")];
+    let cards = collectionCards();
 
-    assert.equal(cards.length, 100);
+    assert.equal(cards.length, 25);
     assert.deepEqual(
         cards.slice(0, 4).map((card) => card.getAttribute("href")),
         ["#/movie/5000", "#/movie/5001", "#/movie/5002", "#/movie/5003"]
     );
-    assert.equal(cards[cards.length - 1].getAttribute("href"), "#/movie/5099");
-    assert.equal(document.querySelector("#pagination"), null);
+    assert.equal(cards[cards.length - 1].getAttribute("href"), "#/movie/5024");
     assert.equal(document.querySelector("#result-count").textContent, "100 фильмов");
+
+    let controls = collectionPagerControls();
+
+    assert.ok(controls.pager, "the bounded collection must render a pager");
+    assert.equal(
+        document.querySelector(".collection-page .page-size"),
+        null,
+        "genre collections must not expose a user-selectable page size"
+    );
+    assert.equal(controls.status.textContent, "1 / 4");
+    assert.equal(controls.prev.disabled, true);
+    assert.equal(controls.next.disabled, false);
+
+    const loadedRequests = collectionRequests().length;
+
+    for (let page = 2; page <= 4; page += 1) {
+        controls.next.click();
+
+        await waitFor(
+            () =>
+                collectionPagerControls().status?.textContent ===
+                `${page} / 4`
+        );
+
+        cards = collectionCards();
+        assert.equal(
+            cards.length,
+            25,
+            `page ${page} must not exceed 25 cards`
+        );
+    }
+
+    assert.equal(cards[0].getAttribute("href"), "#/movie/5075");
+    assert.equal(cards[cards.length - 1].getAttribute("href"), "#/movie/5099");
+
+    controls = collectionPagerControls();
+
+    assert.equal(controls.prev.disabled, false);
+    assert.equal(controls.next.disabled, true);
+    assert.equal(
+        collectionRequests().length,
+        loadedRequests,
+        "page navigation must reuse the already loaded collection"
+    );
+    assert.equal(fetchCount, 1);
+});
+
+test("a genre collection with fewer than 25 films shows one page with both controls disabled", async () => {
+    resetApi();
+    await openCollections();
+
+    const docs = Array.from({ length: 7 }, (_, index) => film(6101 + index));
+    mockApi("GET /api/v1/movies/collections", () => collectionResponse(docs));
+
+    genreButton("мелодрама").click();
+
+    await waitFor(() => collectionCards().length === 7);
+
+    assert.deepEqual(
+        collectionCardHrefs(),
+        docs.map((movie) => `#/movie/${movie.id}`)
+    );
+
+    const controls = collectionPagerControls();
+
+    assert.ok(controls.pager);
+    assert.equal(controls.status.textContent, "1 / 1");
+    assert.equal(controls.status.getAttribute("aria-label"), "Страница 1 из 1");
+    assert.equal(controls.prev.disabled, true);
+    assert.equal(controls.next.disabled, true);
+    assert.equal(controls.pager.hidden, false);
+    assert.equal(document.querySelector("#result-count").textContent, "7 фильмов");
+
+    const loadedRequests = collectionRequests().length;
+
+    controls.prev.click();
+    controls.next.click();
+    await flush(10);
+
+    assert.equal(collectionRequests().length, loadedRequests);
+    assert.equal(collectionCards().length, 7);
+});
+
+test("a genre collection with exactly 25 films has a single page and no phantom next", async () => {
+    resetApi();
+    await openCollections();
+
+    const docs = Array.from({ length: 25 }, (_, index) => film(6201 + index));
+    mockApi("GET /api/v1/movies/collections", () => collectionResponse(docs));
+
+    genreButton("комедия").click();
+
+    await waitFor(() => collectionCards().length === 25);
+
+    assert.deepEqual(
+        collectionCardHrefs(),
+        docs.map((movie) => `#/movie/${movie.id}`)
+    );
+
+    const controls = collectionPagerControls();
+
+    assert.ok(controls.pager);
+    assert.equal(controls.status.textContent, "1 / 1");
+    assert.equal(controls.prev.disabled, true);
+    assert.equal(controls.next.disabled, true);
+    assert.equal(document.querySelector("#result-count").textContent, "25 фильмов");
+
+    const loadedRequests = collectionRequests().length;
+
+    controls.next.click();
+    controls.prev.click();
+    await flush(10);
+
+    assert.equal(collectionRequests().length, loadedRequests);
+    assert.equal(collectionCards().length, 25);
+});
+
+test("genre collection pagination uses ordered 25-card pages and reuses the loaded collection", async () => {
+    resetApi();
+    await openCollections();
+
+    const docs = Array.from({ length: 52 }, (_, index) => film(6301 + index));
+    let fetchCount = 0;
+    mockApi("GET /api/v1/movies/collections", () => {
+        fetchCount += 1;
+        return collectionResponse(docs, { total: 52 });
+    });
+
+    genreButton("драма").click();
+
+    await waitFor(() => collectionCards().length === 25);
+
+    assert.deepEqual(
+        collectionCardHrefs(),
+        Array.from({ length: 25 }, (_, index) => `#/movie/${6301 + index}`)
+    );
+
+    let controls = collectionPagerControls();
+
+    assert.equal(controls.status.textContent, "1 / 3");
+    assert.equal(controls.prev.disabled, true);
+    assert.equal(controls.next.disabled, false);
+
+    const loadedRequests = collectionRequests().length;
+
+    controls.next.click();
+    await waitFor(
+        () => collectionPagerControls().status?.textContent === "2 / 3"
+    );
+
+    assert.deepEqual(
+        collectionCardHrefs(),
+        Array.from({ length: 25 }, (_, index) => `#/movie/${6326 + index}`)
+    );
+
+    controls = collectionPagerControls();
+
+    assert.equal(controls.prev.disabled, false);
+    assert.equal(controls.next.disabled, false);
+    assert.equal(collectionRequests().length, loadedRequests);
+
+    controls.next.click();
+    await waitFor(
+        () => collectionPagerControls().status?.textContent === "3 / 3"
+    );
+
+    assert.deepEqual(collectionCardHrefs(), [
+        "#/movie/6351",
+        "#/movie/6352",
+    ]);
+    assert.equal(collectionCards().length, 2);
+
+    controls = collectionPagerControls();
+
+    assert.equal(controls.prev.disabled, false);
+    assert.equal(controls.next.disabled, true);
+    assert.equal(collectionRequests().length, loadedRequests);
+
+    controls.prev.click();
+    await waitFor(
+        () => collectionPagerControls().status?.textContent === "2 / 3"
+    );
+
+    assert.deepEqual(
+        collectionCardHrefs(),
+        Array.from({ length: 25 }, (_, index) => `#/movie/${6326 + index}`)
+    );
+    assert.equal(collectionRequests().length, loadedRequests);
+    assert.equal(fetchCount, 1);
+});
+
+test("opening another genre resets collection pagination to page one", async () => {
+    resetApi();
+    await openCollections();
+
+    mockApi("GET /api/v1/movies/collections", ({ url }) => {
+        const genre = url.searchParams.get("genre");
+
+        return genre === "драма"
+            ? collectionResponse(
+                  Array.from({ length: 60 }, (_, index) => film(6401 + index))
+              )
+            : collectionResponse(
+                  Array.from({ length: 30 }, (_, index) => film(6501 + index))
+              );
+    });
+
+    genreButton("драма").click();
+    await waitFor(() => collectionCards().length === 25);
+
+    assert.equal(collectionPagerControls().status.textContent, "1 / 3");
+    collectionPagerControls().next.click();
+
+    await waitFor(
+        () => collectionPagerControls().status?.textContent === "2 / 3"
+    );
+    assert.equal(collectionCardHrefs()[0], "#/movie/6426");
+
+    const loadedRequests = collectionRequests().length;
+
+    await openHash(app.collectionHash("комедия"));
+    await waitFor(
+        () =>
+            document.querySelector("#movie-grid")?.dataset.genre ===
+                "комедия" && collectionCards().length === 25
+    );
+
+    assert.equal(collectionRequests().length, loadedRequests + 1);
+    assert.deepEqual(
+        collectionCardHrefs(),
+        Array.from({ length: 25 }, (_, index) => `#/movie/${6501 + index}`)
+    );
+
+    const controls = collectionPagerControls();
+
+    assert.equal(controls.status.textContent, "1 / 2");
+    assert.equal(controls.prev.disabled, true);
+    assert.equal(controls.next.disabled, false);
+    assert.equal(document.querySelector("#result-count").textContent, "30 фильмов");
 });
 
 test("re-entering a genre fetches fresh results instead of reusing a cached collection", async () => {

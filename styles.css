@@ -892,6 +892,7 @@ body::before {
 .genre-card {
   position: relative;
   isolation: isolate;
+  min-width: 0;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--genre-radius, var(--radius));
@@ -940,11 +941,14 @@ body::before {
 .genre-card-title {
   position: relative;
   z-index: 2;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .genre-card-title {
   display: block;
-  max-width: 13ch;
+  overflow-wrap: anywhere;
+  word-break: normal;
   text-wrap: balance;
   text-shadow: 0 2px 18px rgb(0 0 0 / .55);
 }
@@ -1148,6 +1152,45 @@ body::before {
   margin: .85rem auto 0;
 }
 
+.collection-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .55rem .9rem;
+  margin: clamp(1.35rem, 2.6vw, 2rem) 0 0;
+  padding-top: clamp(.9rem, 1.8vw, 1.25rem);
+  border-top: 1px solid var(--line);
+}
+
+.collection-pagination .button {
+  min-width: 7.25rem;
+}
+
+.collection-page-status {
+  min-width: 4.75rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 520;
+  letter-spacing: .02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.collection-pagination .button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.collection-pagination .button:disabled,
+.collection-pagination .button:disabled:is(:hover, :active) {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  opacity: .5;
+  transform: none;
+}
+
 @media (max-width: 640px) {
   .collections-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)) !important;
@@ -1169,7 +1212,25 @@ body::before {
   }
 }
 
+@media (max-width: 480px) {
+  .collection-pagination {
+    gap: .5rem;
+  }
+
+  .collection-page-status {
+    flex: 1 0 100%;
+    order: -1;
+  }
+
+  .collection-pagination .button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: .5rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .genre-card,
   .genre-card::before,
   .genre-card::after,
   .genre-card-mark,
