@@ -344,4 +344,3 @@ test("mobile collections control reuses the existing routes and shared active st
     assert.ok(document.querySelector("#settings-button"));
     assert.ok(document.querySelector("#auth-button"));
 });
-
