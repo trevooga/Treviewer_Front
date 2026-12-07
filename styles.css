@@ -112,6 +112,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .settings-button:is(:hover, :focus-visible) svg { transform: rotate(40deg); }
 .settings-button[aria-current="page"] { border-color: var(--accent-strong); }
 .settings-button[hidden] { display: none; }
+.mobile-collections-button[aria-current] { border-color: var(--accent-strong); color: var(--accent-strong); }
 
 .icon-button, .profile-button, .button {
   border: 1px solid var(--control-line);
@@ -121,6 +122,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   transition: background 0.228s var(--ease), border-color 0.228s var(--ease), color 0.228s var(--ease), transform 0.192s var(--ease);
 }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; background: transparent; border-color: transparent; }
+.mobile-collections-button { display: none; }
 .profile-button { min-height: 40px; max-width: 13rem; overflow: hidden; padding: .35rem 1rem; font-size: .88rem; font-weight: 460; text-overflow: ellipsis; white-space: nowrap; }
 .icon-button:hover, .profile-button:hover, .button:hover { border-color: var(--accent-strong); }
 @media (hover: hover) {
@@ -542,10 +544,11 @@ body::before {
   .site-header .brand { grid-area: 1 / 2; justify-self: center; font-size: clamp(1.43rem, 6vw, 1.9rem); }
   .brand > .tv-logo, .desktop-nav, #auth-button, .page-size-stepper { display: none; }
   .header-actions { display: contents; }
-  #notify-button, #settings-button, #theme-toggle { grid-row: 1; width: 32px; }
+  #notify-button, #settings-button, #theme-toggle, .mobile-collections-button { grid-row: 1; width: 32px; }
   #notify-button, #settings-button { grid-column: 1; justify-self: start; }
   #settings-button { margin-left: 32px; }
   #theme-toggle { grid-column: 3; justify-self: end; }
+  .mobile-collections-button { display: grid; grid-column: 3; justify-self: end; margin-right: calc(32px + .25rem); }
   .catalog-heading { text-align: center; }
   .page-size-native { display: block; }
   main { padding-bottom: 2rem; }

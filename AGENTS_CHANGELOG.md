@@ -6,6 +6,30 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-07 — deepseek/deepseek-flash
+
+- Task ID: treviewer-mobile-collections-header-2026-12-07
+- Role: developer (changelog step)
+- Start branch: DETACHED; requested/selected base `codex/genre-collections-polish-2026-12-06` at `6014c583aef7d194183763c076b3cfffafc5784a` (source checkout clean at that SHA; candidate clean and detached at the same starting SHA)
+- End branch/HEAD: not verified in this changelog-only step; no commit, push or CI is claimed
+- Status: implementation recorded; independent checks and review remain pending
+Outcome: Added `#mobile-nav-collections`, an anchor in `.header-actions` immediately before `#theme-toggle`, with a distinct inline SVG grid icon and Russian `aria-label`/`title` "Подборки по жанрам". It reuses `data-nav="collections"` and the existing `renderHeader()` mapping, so it becomes active with `aria-current="page"` on both `#/collections` and `#/collections/<genre>`, matching `#nav-collections`; `app.js`, routes, API requests and collection behavior were not changed. CSS hides the control by default and shows it only inside the existing 780px breakpoint, placed directly left of the theme toggle, with a scoped active border/color rule.
+Changed: `index.html` (mobile control markup); `styles.css` (default-hidden state, 780px placement and active style); `tests/header-navigation.test.js` (3 focused regressions for markup/icon/label adjacency, responsive visibility and shared route active state); `AGENTS_CHANGELOG.md`.
+Checks: no project shell/test command ran in this changelog-only step, so no passed/total count is claimed. `npm ci`, `npm run lint`, `npm run coverage` and `git diff --check` remain to be run; no tester result, reviewer approval or browser verification is claimed.
+Limitations: the earlier pending-check entry for this task is preserved below; its genre-route `aria-current` wording is superseded by the shared `page` state recorded above, and narrow-phone layout is unverified in a browser.
+
+## 2026-12-07 — deepseek/deepseek-flash
+
+- Task ID: treviewer-mobile-collections-header-2026-12-07
+- Role: developer
+- Start branch: DETACHED; requested/selected base `codex/genre-collections-polish-2026-12-06` at `6014c583aef7d194183763c076b3cfffafc5784a` (source checkout clean at the same SHA; candidate clean and detached at the same starting SHA)
+- End branch/HEAD: not verified in this changelog-only step; no commit or push is claimed
+- Status: implementation complete; checks and independent review pending
+Outcome: Added `#mobile-nav-collections` as an anchor in `.header-actions` immediately before `#theme-toggle`, with a distinct inline grid SVG and Russian `aria-label`/`title` "Подборки по жанрам". Its `data-nav="collections"` value reuses the existing `renderHeader()` logic, so the mobile control receives `aria-current="page"` on `#/collections` and `aria-current="location"` on `#/collections/<genre>` exactly like `#nav-collections`. CSS hides the control by default and shows it only inside the existing 780px breakpoint, positioned in grid column 3 to the left of the theme toggle; a scoped active border/color rule marks the current state. Desktop navigation, collections routes, API requests and collection behavior are unchanged; `app.js` was not modified.
+Changed: `index.html` (mobile control markup), `styles.css` (default-hidden, 780px placement and active style), `tests/header-navigation.test.js` (markup/icon/label adjacency, responsive visibility and shared route active-state regressions), `AGENTS_CHANGELOG.md`.
+Checks: none were run in this changelog-only step; `npm ci`, `npm run lint`, `npm run coverage` and `git diff --check` remain pending, so no passed/total count, independent tester result, reviewer approval or browser verification is claimed.
+Limitations: independent Qwen testing and Gemini review have not occurred, and narrow-phone visual layout is unverified in a browser.
+
 ## 2026-12-06T05:09:13+03:00 — supervisor / openai/gpt-6.2-sol
 
 - Task ID: treviewer-collections-polish-2026-12-06
