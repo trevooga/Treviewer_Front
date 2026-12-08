@@ -20,6 +20,9 @@ function feature(core) {
         readableType,
         posterUrls,
         reducedMotion,
+        createMovieTheme,
+        applyMovieTheme,
+        clearMovieTheme,
     } = core;
 
     let catalogPreview = null;
@@ -33,6 +36,7 @@ function feature(core) {
         }
         const { card, panel, controller } = catalogPreview;
         catalogPreview = null;
+        clearMovieTheme(panel);
         controller.abort();
         card.setAttribute("aria-expanded", "false");
         card.removeAttribute("aria-controls");
@@ -80,6 +84,16 @@ function feature(core) {
         }
     }
 
+    function isActivePreview(preview, card) {
+        return (
+            catalogPreview === preview &&
+            preview.card === card &&
+            preview.panel.isConnected === true &&
+            preview.card.isConnected === true &&
+            preview.controller.signal.aborted === false
+        );
+    }
+
     async function openCatalogPreview(card, movie) {
         const alreadyOpen = catalogPreview?.card === card;
         closeCatalogPreview(alreadyOpen);
@@ -111,7 +125,8 @@ function feature(core) {
                 { attrs: { "aria-label": "Закрыть краткую карточку" } }),
         ]));
         const controller = new AbortController();
-        catalogPreview = { card, panel, controller };
+        const preview = { card, panel, controller };
+        catalogPreview = preview;
         card.setAttribute("aria-expanded", "true");
         card.setAttribute("aria-controls", panel.id);
         positionCatalogPreview();
@@ -125,11 +140,24 @@ function feature(core) {
 
         try {
             const full = await api(`/api/v1/movies/${id}`, { auth: false, signal: controller.signal });
-            if (!controller.signal.aborted) {
-                paintCatalogPreview(details, { ...movie, ...full }, movie);
+            if (!isActivePreview(preview, card)) {
+                return;
+            }
+            paintCatalogPreview(details, { ...movie, ...full }, movie);
+            const theme = createMovieTheme({
+                palette: full?.palette,
+                poster: { preview_url: posterUrls(movie)[0] },
+            });
+            if (theme) {
+                applyMovieTheme(panel, theme);
+            } else {
+                clearMovieTheme(panel);
             }
         } catch {
             // Keep the catalogue metadata and links if the detailed record is unavailable.
+            if (isActivePreview(preview, card)) {
+                clearMovieTheme(panel);
+            }
         }
     }
 

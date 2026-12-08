@@ -6,6 +6,17 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-08 — developer / deepseek/deepseek-flash
+
+- Task ID: treviewer-movie-palette-theming (follow-up correction journal)
+- Role: developer; journal-only step after the scoped implementation steps. No commands, commit, push, merge, deploy, publish or CI were run here.
+- Candidate base: `codex/dynamic-movie-theme-base` at `ae285b636e7da19d79312bf5d2edb9ed1bf489de` (orchestrator-resolved). Source branch `codex/genre-collections-polish-2026-12-06` remains at `6014c583aef7d194183763c076b3cfffafc5784a`; no push/merge/deploy and no credentials or environment files touched.
+- Correction: replaced article-only route theming with a validated four-color palette plus validated poster URL on the shared page root, so the sticky header/navigation, backdrop, hero, player, ratings, metadata, people, tags, comments, controls, borders and focus states share the active movie theme; the fixed backdrop remains visible below the hero while scrolling, transitions honor reduced motion, and only known CSS variables/markup/labels are used. Theme markers/vars clear synchronously on navigation, movie change, loading/retry/error, and missing/malformed poster or palette, with stale requests (including same-ID revisit) unable to mutate current content or theme. Catalog expanded previews now apply the palette from their existing detail request together with the validated mini-card poster, atomically and only to the active connected panel/card, clearing on invalid/failure/abort/close/switch with stale callbacks unable to apply or clear the current panel. Existing request paths, profile/comments/player/routing behavior, actions and focus handling are preserved.
+- Regressions/docs: focused route and preview cases added in `tests/player.test.js` and the standalone `tests/catalog-theme.test.js` (the oversized `tests/catalog.test.js` was not targeted or read); `PROJECT_MAP.md` records the affected behavior only.
+- Changed paths: `app.js`, `movie-page.js`, `catalog-cards.js`, `styles.css`, `tests/player.test.js`, `tests/catalog-theme.test.js`, `PROJECT_MAP.md`, `AGENTS_CHANGELOG.md` (8 paths, below the 10-path limit).
+- Checks actually run: 0 project commands in this journal-only step. Actual `npm run lint`, `npm run coverage` and `git diff --check` outputs and any passed/total test counts were not provided to this step, so none are claimed. Qwen tester and Gemini reviewer outcomes were likewise unavailable here; no approval is claimed. DOM/jsdom and static CSS assertions in the tests do not constitute browser visual verification, and no rendered backdrop blur, contrast or motion timing is claimed.
+- No unresolved code findings were available to record from the missing tester/reviewer reports; those stages should be confirmed from their own outputs before acceptance.
+
 ## 2026-12-07 — developer / deepseek/deepseek-flash
 
 - Task ID: treviewer-movie-palette-theming

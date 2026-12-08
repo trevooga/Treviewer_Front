@@ -159,6 +159,9 @@ function resetSurfaces() {
     });
     document.getElementById("main-content").replaceChildren();
     document.getElementById("modal-root").replaceChildren();
+    if (typeof app.clearMovieTheme === "function") {
+        app.clearMovieTheme(document.body);
+    }
     app.state.user = null;
     app.state.favorites.clear();
     app.state.marks.clear();
@@ -2115,6 +2118,36 @@ function chromeStyleText() {
         .join("\n");
 }
 
+const MOVIE_THEME_MARKER = "data-movie-theme";
+const MOVIE_THEME_PROPERTIES = Object.freeze([
+    "--movie-background",
+    "--movie-surface",
+    "--movie-accent",
+    "--movie-text",
+    "--movie-poster",
+]);
+const MOVIE_THEME_COLOR_PROPERTIES = Object.freeze({
+    background: "--movie-background",
+    surface: "--movie-surface",
+    accent: "--movie-accent",
+    text: "--movie-text",
+});
+
+function themeRoot() {
+    return document.body;
+}
+
+function themeMarker(element = themeRoot()) {
+    return element?.getAttribute?.(MOVIE_THEME_MARKER) ?? null;
+}
+
+function themePreferenceSnapshot() {
+    return {
+        documentTheme: document.documentElement.dataset.theme ?? null,
+        storedTheme: window.localStorage.getItem("treviewer.theme"),
+    };
+}
+
 function assertNoThemeLeak(needles, label) {
     const chrome = chromeStyleText();
 
@@ -2122,72 +2155,113 @@ function assertNoThemeLeak(needles, label) {
         assert.equal(
             chrome.includes(String(needle).toLowerCase()),
             false,
-            `${label}: ${needle} must not leak outside the detail article`
+            `${label}: ${needle} must not leak into the page chrome`
         );
     }
 }
 
-function assertArticleHasTheme(article, movie, label = "theme") {
-    const properties = customProperties(article);
-    const text = customPropertyText(article);
-    const poster = movie?.poster?.preview_url;
-
-    assert.ok(
-        properties.length > 0,
-        `${label}: the detail article must receive custom properties`
-    );
-
-    for (const color of paletteColorList(movie.palette)) {
-        assert.ok(
-            text.includes(color.toLowerCase()),
-            `${label}: ${color} must be applied as a custom property`
-        );
-    }
-
-    assert.ok(
-        text.includes(String(poster).toLowerCase()),
-        `${label}: the validated poster URL must appear as a custom property`
-    );
-
-    for (const declaration of normalDeclarations(article)) {
-        assert.equal(
-            declaration.value.toLowerCase().includes(String(poster).toLowerCase()),
-            false,
-            `${label}: the poster URL must not be applied as a normal declaration`
-        );
-
-        for (const color of paletteColorList(movie.palette)) {
-            assert.equal(
-                declaration.value.toLowerCase().includes(color.toLowerCase()),
-                false,
-                `${label}: ${color} must not be applied as a normal declaration`
-            );
-        }
-    }
-}
-
-function assertArticleHasNoTheme(article, label) {
+function assertArticleUnskinned(article, label) {
     assert.ok(article, `${label}: the detail article must exist`);
+    assert.equal(
+        themeMarker(article),
+        null,
+        `${label}: the movie marker must not be placed on the article`
+    );
     assert.deepEqual(
         customProperties(article),
         [],
-        `${label}: the detail article must not receive movie theme custom properties`
+        `${label}: the article must not own movie theme custom properties`
     );
     assert.equal(
         /url\s*\(/i.test(inlineStyleText(article)),
         false,
-        `${label}: the detail article must not receive a background URL`
+        `${label}: the article must not receive a background URL`
     );
+}
 
-    const themedDeclarations = normalDeclarations(article).filter(({ name }) =>
-        /^(?:background(?:-|$)|color|border-color|outline-color)$/i.test(name)
+function assertRouteHasTheme(movie, label = "theme") {
+    const root = themeRoot();
+    const declarations = customProperties(root);
+    const names = declarations.map(({ name }) => name).sort();
+    const values = new Map(
+        declarations.map(({ name, value }) => [name, value.toLowerCase()])
     );
+    const article = mainContent().querySelector("article.detail");
 
+    assert.equal(root, document.body, `${label}: the theme root is the page body`);
+    assert.equal(
+        themeMarker(root),
+        "true",
+        `${label}: the route root must carry the movie theme marker`
+    );
     assert.deepEqual(
-        themedDeclarations,
-        [],
-        `${label}: the detail article must not receive inline movie colors`
+        names,
+        [...MOVIE_THEME_PROPERTIES].sort(),
+        `${label}: the route root must receive exactly the five known properties`
     );
+
+    for (const [name, property] of Object.entries(MOVIE_THEME_COLOR_PROPERTIES)) {
+        assert.equal(
+            values.get(property),
+            movie.palette[name].toLowerCase(),
+            `${label}: ${property} must equal the validated palette ${name}`
+        );
+    }
+
+    const posterValue = values.get("--movie-poster") || "";
+
+    assert.match(posterValue, /^url\(/i, `${label}: the poster must be a CSS url`);
+    assert.ok(
+        posterValue.includes(String(movie.poster.preview_url).toLowerCase()),
+        `${label}: the validated poster URL must appear in --movie-poster`
+    );
+
+    assert.equal(
+        root.contains(document.querySelector("header")),
+        true,
+        `${label}: the shared header must live inside the themed root`
+    );
+    assert.equal(
+        root.contains(article),
+        true,
+        `${label}: the movie sections must live inside the themed root`
+    );
+    assert.equal(
+        customPropertyText(document.querySelector("header")),
+        "",
+        `${label}: the header must inherit the palette without its own variables`
+    );
+    assertArticleUnskinned(article, label);
+}
+
+function assertRouteHasNoTheme(label, article) {
+    const root = themeRoot();
+    const target = article || mainContent().querySelector("article.detail");
+
+    assert.equal(
+        themeMarker(root),
+        null,
+        `${label}: the route root must not keep the movie marker`
+    );
+    assert.deepEqual(
+        customProperties(root),
+        [],
+        `${label}: the route root must not keep movie theme custom properties`
+    );
+    assert.equal(
+        /url\s*\(/i.test(inlineStyleText(root)),
+        false,
+        `${label}: the route root must not keep a poster background URL`
+    );
+    assert.equal(
+        themeMarker(document.documentElement),
+        null,
+        `${label}: the document element must stay unthemed`
+    );
+
+    if (target) {
+        assertArticleUnskinned(target, label);
+    }
 }
 
 async function waitForDetailArticle(name) {
@@ -2207,10 +2281,18 @@ async function waitForDetailArticle(name) {
     });
 }
 
-async function waitForThemedArticle(movie) {
+async function waitForThemedRoute(movie) {
     const article = await waitForDetailArticle(movie.name);
 
-    await waitFor(() => customProperties(article).length > 0);
+    await waitFor(() => {
+        const text = customPropertyText(themeRoot());
+
+        return (
+            themeMarker(themeRoot()) === "true" &&
+            text.includes(movie.palette.background.toLowerCase()) &&
+            text.includes(String(movie.poster.preview_url).toLowerCase())
+        );
+    });
 
     return article;
 }
@@ -2268,24 +2350,31 @@ function cssAtRuleBlocks(source, marker) {
     return blocks;
 }
 
-test("movie route applies a validated palette and poster backdrop only to the active detail article", async () => {
+test("movie route applies the exact validated theme to the shared page root, not the article", async () => {
     const movie = themedMovie(920101);
+    const preferences = themePreferenceSnapshot();
 
     mockMovieRoute(movie);
     setRoute(`#/movie/${movie.id}`);
 
-    const article = await waitForThemedArticle(movie);
+    const article = await waitForThemedRoute(movie);
 
     assert.equal(article, mainContent().querySelector("article.detail"));
-    assertArticleHasTheme(article, movie);
-    assertNoThemeLeak(
-        [...paletteColorList(movie.palette), movie.poster.preview_url],
-        "valid movie theme"
+    assertRouteHasTheme(movie, "valid movie theme");
+    assert.equal(
+        themeMarker(article),
+        null,
+        "the marker must live on the shared root instead of the article"
     );
     assert.equal(
-        customPropertyText(document.querySelector("header")),
+        customPropertyText(article),
         "",
-        "the header must not receive movie theme variables"
+        "the article must not own movie theme variables"
+    );
+    assert.deepEqual(
+        themePreferenceSnapshot(),
+        preferences,
+        "the route theme must not change the unrelated light/dark preference"
     );
 });
 
@@ -2350,11 +2439,11 @@ test("movie route ignores missing, partial, malformed and CSS-like palette value
         const article = await waitForDetailArticle(movie.name);
 
         await flush(10);
-        assertArticleHasNoTheme(article, item.label);
+        assertRouteHasNoTheme(item.label, article);
         assert.equal(
-            inlineStyleText(article).includes("evil.example"),
+            inlineStyleText(themeRoot()).includes("evil.example"),
             false,
-            `${item.label}: CSS-like values must not reach the article`
+            `${item.label}: CSS-like values must not reach the route root`
         );
         assertNoThemeLeak(
             [
@@ -2367,7 +2456,7 @@ test("movie route ignores missing, partial, malformed and CSS-like palette value
     }
 });
 
-test("movie route refuses to theme an article when the poster URL is missing or invalid", async () => {
+test("movie route refuses to theme the shared root when the poster URL is missing or invalid", async () => {
     const cases = [
         { label: "missing", poster: undefined },
         { label: "null", poster: null },
@@ -2389,7 +2478,7 @@ test("movie route refuses to theme an article when the poster URL is missing or 
         const article = await waitForDetailArticle(movie.name);
 
         await flush(10);
-        assertArticleHasNoTheme(article, item.label);
+        assertRouteHasNoTheme(item.label, article);
         assertNoThemeLeak(
             [
                 ...paletteColorList(movie.palette),
@@ -2402,11 +2491,12 @@ test("movie route refuses to theme an article when the poster URL is missing or 
     }
 });
 
-test("movie theme waits for a successful detail response and stays absent during loading and error states", async () => {
+test("movie theme waits for a successful detail response and is cleared during loading, error and retry", async () => {
     const id = 920140;
     const movie = themedMovie(id);
     const moviePending = deferred();
     const commentsPending = deferred();
+    const preferences = themePreferenceSnapshot();
 
     mockMovieRoute(movie, {
         movie: () => moviePending.promise,
@@ -2420,22 +2510,22 @@ test("movie theme waits for a successful detail response and stays absent during
     );
 
     await flush(10);
-    assertArticleHasNoTheme(loadingArticle, "initial loading");
+    assertRouteHasNoTheme("initial loading", loadingArticle);
 
     moviePending.resolve(json(200, { data: movie }));
     await flush(20);
 
     assert.ok(mainContent().querySelector(".skeleton.h-440"));
-    assertArticleHasNoTheme(
-        mainContent().querySelector("article.detail"),
-        "movie settled while comments are pending"
+    assertRouteHasNoTheme(
+        "movie settled while comments are pending",
+        mainContent().querySelector("article.detail")
     );
 
     commentsPending.resolve(json(200, { data: [] }));
 
-    const themedArticle = await waitForThemedArticle(movie);
+    await waitForThemedRoute(movie);
 
-    assertArticleHasTheme(themedArticle, movie);
+    assertRouteHasTheme(movie, "detail success");
 
     const errorId = 920141;
     const errorMovie = themedMovie(errorId);
@@ -2455,6 +2545,8 @@ test("movie theme waits for a successful detail response and stays absent during
 
     setRoute(`#/movie/${errorId}`);
 
+    assertRouteHasNoTheme("movie change to the error route");
+
     const errorArticle = await waitFor(() => {
         const article = mainContent().querySelector("article.detail");
 
@@ -2465,7 +2557,7 @@ test("movie theme waits for a successful detail response and stays absent during
         errorArticle.querySelector(".error-state").textContent,
         "Фильм недоступен."
     );
-    assertArticleHasNoTheme(errorArticle, "error state");
+    assertRouteHasNoTheme("error state", errorArticle);
     assertNoThemeLeak(
         [...paletteColorList(errorMovie.palette), errorMovie.poster.preview_url],
         "error state"
@@ -2479,23 +2571,35 @@ test("movie theme waits for a successful detail response and stays absent during
     retry.click();
 
     await waitFor(() => mainContent().querySelector(".skeleton.h-440"));
-    assertArticleHasNoTheme(
-        mainContent().querySelector("article.detail"),
-        "retry loading"
+    assertRouteHasNoTheme(
+        "retry loading",
+        mainContent().querySelector("article.detail")
+    );
+
+    retryPending.resolve(json(200, { data: errorMovie }));
+
+    await waitForThemedRoute(errorMovie);
+    assertRouteHasTheme(errorMovie, "retry success");
+    assert.deepEqual(
+        themePreferenceSnapshot(),
+        preferences,
+        "loading, error and retry must not change the light/dark preference"
     );
 });
 
-test("movie theme is removed from the active document when navigating to a non-movie route", async () => {
+test("movie theme is cleared synchronously when navigating to a non-movie route", async () => {
     const movie = themedMovie(920150);
 
     mockMovieRoute(movie);
     setRoute(`#/movie/${movie.id}`);
 
-    const article = await waitForThemedArticle(movie);
+    const article = await waitForThemedRoute(movie);
 
-    assertArticleHasTheme(article, movie);
+    assertRouteHasTheme(movie, "before navigation");
 
     setRoute("#/");
+
+    assertRouteHasNoTheme("immediately after navigation");
 
     const catalogTitle = await waitFor(() =>
         mainContent().querySelector("#catalog-title")
@@ -2523,24 +2627,26 @@ test("movie theme switches with the movie without retaining the previous palette
 
     setRoute(`#/movie/${first.id}`);
 
-    const firstArticle = await waitForThemedArticle(first);
+    const firstArticle = await waitForThemedRoute(first);
 
-    assertArticleHasTheme(firstArticle, first);
+    assertRouteHasTheme(first, "first movie");
 
     setRoute(`#/movie/${second.id}`);
 
-    const secondArticle = await waitForThemedArticle(second);
+    assertRouteHasNoTheme("immediately after the movie change");
+
+    const secondArticle = await waitForThemedRoute(second);
 
     assert.notEqual(secondArticle, firstArticle);
     assert.equal(mainContent().querySelector("article.detail"), secondArticle);
-    assertArticleHasTheme(secondArticle, second);
+    assertRouteHasTheme(second, "second movie");
     assert.equal(firstArticle.isConnected, false);
     assertNoThemeLeak(
         [...paletteColorList(first.palette), first.poster.preview_url],
         "after switching movies"
     );
     assert.equal(
-        customPropertyText(secondArticle).includes(
+        customPropertyText(themeRoot()).includes(
             first.palette.background.toLowerCase()
         ),
         false,
@@ -2566,6 +2672,8 @@ test("a late movie success after leaving the route cannot apply its palette to t
 
     setRoute("#/");
 
+    assertRouteHasNoTheme("leaving the pending movie route");
+
     const catalogTitle = await waitFor(() =>
         mainContent().querySelector("#catalog-title")
     );
@@ -2576,6 +2684,7 @@ test("a late movie success after leaving the route cannot apply its palette to t
     assert.equal(mainContent().querySelector("#catalog-title"), catalogTitle);
     assert.equal(mainContent().querySelector("article.detail"), null);
     assert.equal(staleArticle.isConnected, false);
+    assertRouteHasNoTheme("late success on the catalog");
     assertNoThemeLeak(
         [...paletteColorList(stale.palette), stale.poster.preview_url],
         "late success"
@@ -2600,6 +2709,8 @@ test("a late movie failure after leaving the route cannot leave movie theme valu
 
     setRoute("#/");
 
+    assertRouteHasNoTheme("leaving the pending movie route");
+
     const catalogTitle = await waitFor(() =>
         mainContent().querySelector("#catalog-title")
     );
@@ -2612,13 +2723,14 @@ test("a late movie failure after leaving the route cannot leave movie theme valu
     assert.equal(mainContent().querySelector("#catalog-title"), catalogTitle);
     assert.equal(mainContent().querySelector("article.detail"), null);
     assert.equal(staleArticle.isConnected, false);
+    assertRouteHasNoTheme("late failure on the catalog");
     assertNoThemeLeak(
         [...paletteColorList(stale.palette), stale.poster.preview_url],
         "late failure"
     );
 });
 
-test("an older same-id render cannot recolor the active article or steal watch focus after leaving and re-entering", async () => {
+test("an older same-id render cannot recolor the active route or steal watch focus after leaving and re-entering", async () => {
     const id = 920180;
     const stale = themedMovie(id, {
         name: "Старая версия",
@@ -2665,15 +2777,16 @@ test("an older same-id render cannot recolor the active article or steal watch f
 
         setRoute(`#/movie/${id}/watch`);
 
-        const activeArticle = await waitForThemedArticle(active);
+        const activeArticle = await waitForThemedRoute(active);
         const activeHeading = activeArticle.querySelector(".player-section h2");
 
         assert.ok(activeHeading);
         await waitFor(() => document.activeElement === activeHeading);
 
-        const activeTheme = customPropertyText(activeArticle);
+        const activeTheme = customPropertyText(themeRoot());
         const scrollCount = scrolled.length;
 
+        assertRouteHasTheme(active, "same-id revisit");
         assert.ok(scrollCount >= 1);
 
         stalePending.resolve(json(200, { data: stale }));
@@ -2684,8 +2797,8 @@ test("an older same-id render cannot recolor the active article or steal watch f
             activeArticle.querySelector(".detail-hero h1").textContent,
             active.name
         );
-        assert.equal(customPropertyText(activeArticle), activeTheme);
-        assertArticleHasTheme(activeArticle, active);
+        assert.equal(customPropertyText(themeRoot()), activeTheme);
+        assertRouteHasTheme(active, "same-id revisit after the stale success");
         assert.equal(document.activeElement, activeHeading);
         assert.equal(scrolled.length, scrollCount);
         assertNoThemeLeak(
@@ -2702,6 +2815,72 @@ test("an older same-id render cannot recolor the active article or steal watch f
     }
 });
 
+test("a late same-id failure cannot clear or recolor the newer movie theme", async () => {
+    const id = 920181;
+    const stale = themedMovie(id, {
+        name: "Поздний сбой",
+        poster: { preview_url: MOVIE_STALE_POSTER },
+        palette: MOVIE_STALE_PALETTE,
+    });
+    const active = themedMovie(id, {
+        name: "Активная версия",
+        poster: { preview_url: MOVIE_ALT_POSTER },
+        palette: MOVIE_ALT_PALETTE,
+    });
+    const stalePending = deferred();
+    let attempts = 0;
+
+    mockApi(`GET /api/v1/movies/${id}`, () => {
+        attempts += 1;
+
+        return attempts === 1
+            ? stalePending.promise
+            : json(200, { data: active });
+    });
+    mockApi(`GET /api/v1/movies/${id}/comments`, () => json(200, { data: [] }));
+    mockPlayer(id);
+
+    setRoute(`#/movie/${id}`);
+    await flush(10);
+
+    const staleArticle = mainContent().querySelector("article.detail");
+
+    assert.ok(staleArticle);
+
+    setRoute("#/");
+    await waitFor(() => mainContent().querySelector("#catalog-title"));
+
+    setRoute(`#/movie/${id}`);
+
+    const activeArticle = await waitForThemedRoute(active);
+    const activeTheme = customPropertyText(themeRoot());
+
+    assertRouteHasTheme(active, "revisited movie");
+
+    stalePending.resolve(
+        json(500, { error: { message: "Поздний сбой." } })
+    );
+    await flush(20);
+
+    assert.equal(mainContent().querySelector("article.detail"), activeArticle);
+    assert.equal(
+        activeArticle.querySelector(".detail-hero h1").textContent,
+        active.name
+    );
+    assert.equal(mainContent().querySelector(".error-state"), null);
+    assert.equal(customPropertyText(themeRoot()), activeTheme);
+    assertRouteHasTheme(active, "revisited movie after the stale failure");
+    assertNoThemeLeak(
+        [...paletteColorList(stale.palette), stale.poster.preview_url],
+        "stale same-id failure"
+    );
+    assert.equal(staleArticle.isConnected, false);
+    assert.equal(
+        staleArticle.querySelector(".error-state").textContent,
+        "Поздний сбой."
+    );
+});
+
 test("the themed detail article keeps semantic headings and clearly labeled controls", async () => {
     const movie = themedMovie(920190, {
         name: "Доступный фильм",
@@ -2711,7 +2890,7 @@ test("the themed detail article keeps semantic headings and clearly labeled cont
     mockMovieRoute(movie);
     setRoute(`#/movie/${movie.id}`);
 
-    const article = await waitForThemedArticle(movie);
+    const article = await waitForThemedRoute(movie);
 
     assert.equal(article.querySelectorAll("h1").length, 1);
     assert.equal(article.querySelector("h1").textContent, movie.name);
@@ -2749,27 +2928,56 @@ test("the themed detail article keeps semantic headings and clearly labeled cont
     );
 });
 
-test("styles.css scopes the blurred movie backdrop, gradient overlay and reduced-motion handling", () => {
+test("styles.css themes the shared route root, fixed poster backdrop, lower sections and reduced motion", () => {
     const css = readProjectFile("styles.css");
     const rules = cssRuleBlocks(css);
-    const detailRules = rules.filter(({ selector }) => /\.detail\b/.test(selector));
+    const rootRule = rules.find(
+        ({ selector }) => selector === 'body[data-movie-theme="true"]'
+    );
+    const backdropRule = rules.find(
+        ({ selector }) => selector === 'body[data-movie-theme="true"]::after'
+    );
 
-    assert.ok(detailRules.length > 0);
+    assert.ok(rootRule, "the theme must be scoped to the shared body root");
+    assert.match(rootRule.body, /background-color\s*:\s*var\(--movie-background\)/i);
+    assert.match(rootRule.body, /color\s*:\s*var\(--movie-text\)/i);
+    assert.match(rootRule.body, /transition\s*:[^;]*\d/i);
 
     assert.ok(
-        detailRules.some(({ body }) =>
-            /backdrop-filter\s*:\s*blur|filter\s*:\s*blur/i.test(body)
+        rules.some(
+            ({ selector, body }) =>
+                /body\[data-movie-theme="true"\]\s+\.site-header/.test(selector) &&
+                /var\(--movie-theme-header\)/.test(body)
         ),
-        "the detail article must own a blurred poster backdrop"
+        "the shared sticky header must receive the route palette"
     );
     assert.ok(
-        detailRules.some(({ body }) => /gradient\s*\(/i.test(body)),
-        "the detail article must own a darkening gradient overlay"
+        rules.some(
+            ({ selector }) =>
+                /body\[data-movie-theme="true"\]\s+main/.test(selector)
+        ),
+        "lower movie sections must receive the route palette"
     );
     assert.ok(
-        detailRules.some(({ body }) => /transition\s*:[^;]*\d/i.test(body)),
-        "movie theme changes must be animated smoothly"
+        rules.some(
+            ({ selector, body }) =>
+                /body\[data-movie-theme="true"\]\s+main\s+#comments-section/.test(
+                    selector
+                ) && /var\(--movie-theme-surface-strong\)/.test(body)
+        ),
+        "comments must receive the route palette"
     );
+
+    assert.ok(
+        backdropRule,
+        "the fixed poster backdrop must live on the shared body root"
+    );
+    assert.match(backdropRule.body, /position\s*:\s*fixed/i);
+    assert.match(backdropRule.body, /var\(--movie-poster\)/i);
+    assert.match(backdropRule.body, /gradient\s*\(/i);
+    assert.match(backdropRule.body, /filter\s*:\s*blur/i);
+    assert.match(backdropRule.body, /z-index\s*:\s*-1/i);
+    assert.match(backdropRule.body, /pointer-events\s*:\s*none/i);
 
     const reducedMotionBlocks = cssAtRuleBlocks(
         css,
@@ -2778,17 +2986,11 @@ test("styles.css scopes the blurred movie backdrop, gradient overlay and reduced
 
     assert.ok(reducedMotionBlocks.length > 0);
     assert.ok(
-        reducedMotionBlocks.some((block) => {
-            const coversDetail =
-                /\.detail\b/.test(block) ||
-                /(?:^|[,{])\s*\*/.test(block) ||
-                /\*::?before/.test(block);
-
-            return (
-                coversDetail &&
+        reducedMotionBlocks.some(
+            (block) =>
+                /body\[data-movie-theme="true"\]/.test(block) &&
                 /(?:transition|animation)[^;]*:\s*(?:none|0s|\.01ms)/i.test(block)
-            );
-        }),
-        "reduced motion must disable movie theme transitions"
+        ),
+        "reduced motion must disable route theme transitions"
     );
 });

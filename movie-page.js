@@ -31,16 +31,13 @@ function feature(core) {
         hasProfile,
         renderComments,
         refreshSocialState,
-        validHttpUrl,
+        document: coreDocument,
+        createMovieTheme,
+        applyMovieTheme,
+        clearMovieTheme,
     } = core;
 
-    const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-    const THEME_COLORS = [
-        ["background", "--movie-background"],
-        ["surface", "--movie-surface"],
-        ["accent", "--movie-accent"],
-        ["text", "--movie-text"],
-    ];
+    const pageDocument = coreDocument || globalThis.document;
 
     let activePage = null;
 
@@ -53,62 +50,45 @@ function feature(core) {
         );
     }
 
-    function isHexColor(value) {
-        return typeof value === "string" && HEX_COLOR.test(value);
-    }
-
-    function cssUrl(value) {
-        return `url("${String(value).replace(/["\\\n\r\f]/g, "\\$&")}")`;
-    }
-
     /*
-     * Палитра принимается только целиком: все четыре цвета должны быть
-     * строгими #RRGGBB, а постер — проходить существующую проверку URL.
-     * Иначе тема не применяется и статья остаётся нейтральной.
+     * Вся тема маршрута живёт только на body: так её наследуют общий
+     * header/navigation, фон страницы и все секции фильма. Сброс
+     * синхронно инвалидирует текущий рендер, чтобы поздние ответы,
+     * включая повторный заход на тот же id, не могли вернуть тему.
      */
-    function createMovieTheme(movie) {
-        const palette = movie?.palette;
-
-        if (!palette || typeof palette !== "object") {
-            return null;
-        }
-
-        const colors = {};
-
-        for (const [name] of THEME_COLORS) {
-            if (!isHexColor(palette[name])) {
-                return null;
-            }
-
-            colors[name] = palette[name];
-        }
-
-        if (typeof validHttpUrl !== "function") {
-            return null;
-        }
-
-        const poster = validHttpUrl(movie?.poster?.preview_url);
-
-        return poster
-            ? { colors, poster: poster.href }
-            : null;
+    function themeRoot() {
+        return pageDocument?.body || null;
     }
 
-    function applyMovieTheme(article, movie) {
-        const theme = createMovieTheme(movie);
+    function clearRouteTheme() {
+        const root = themeRoot();
 
-        if (!theme) {
+        if (!root || typeof clearMovieTheme !== "function") {
             return false;
         }
 
-        for (const [name, property] of THEME_COLORS) {
-            article.style.setProperty(property, theme.colors[name]);
+        return clearMovieTheme(root);
+    }
+
+    function reset() {
+        activePage = null;
+
+        return clearRouteTheme();
+    }
+
+    function applyRouteTheme(page, id, movie) {
+        const root = themeRoot();
+
+        if (
+            !root ||
+            !isActiveMoviePage(page, id) ||
+            typeof createMovieTheme !== "function" ||
+            typeof applyMovieTheme !== "function"
+        ) {
+            return false;
         }
 
-        article.style.setProperty("--movie-poster", cssUrl(theme.poster));
-        article.dataset.movieTheme = "true";
-
-        return true;
+        return applyMovieTheme(root, createMovieTheme(movie));
     }
 
     function createBackLink() {
@@ -124,6 +104,8 @@ function feature(core) {
     }
 
     async function render(id) {
+        reset();
+
         const page =
             node("article", {
                 className:
@@ -208,7 +190,7 @@ function feature(core) {
                 )
             );
 
-            applyMovieTheme(page, movie);
+            applyRouteTheme(page, id, movie);
 
             if (!isActiveMoviePage(page, id)) {
                 return;
@@ -224,6 +206,10 @@ function feature(core) {
                 refreshSocialState();
             }
         } catch (error) {
+            if (isActiveMoviePage(page, id)) {
+                clearRouteTheme();
+            }
+
             clear(page);
 
             page.append(
@@ -261,6 +247,7 @@ function feature(core) {
     return {
         name: "moviePage",
         render,
+        reset,
     };
 }
 
