@@ -418,6 +418,159 @@ body::before {
 .score b { display: block; font-family: var(--font-display); font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--accent-strong); }
 .score small { color: var(--muted); }
 
+/* ---------- Тема постера на странице фильма ---------- */
+
+/*
+ * Тема включается только на отмеченной статье detail и меняет лишь hero.
+ * Все цвета берутся из проверенной серверной палитры через локальные
+ * переменные; остальные маршруты и нейтральный detail не затрагиваются.
+ */
+.detail[data-movie-theme="true"] {
+  --movie-theme-muted: color-mix(in srgb, var(--movie-text) 76%, transparent);
+  --movie-theme-line: color-mix(in srgb, var(--movie-text) 24%, transparent);
+  --movie-theme-control: color-mix(in srgb, var(--movie-text) 48%, transparent);
+  --movie-theme-surface: var(--movie-surface);
+  --movie-theme-accent-text: color-mix(in srgb, var(--movie-accent) 40%, var(--movie-text));
+}
+
+.detail[data-movie-theme="true"] .detail-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--movie-theme-line);
+  border-radius: calc(var(--radius) + 6px);
+  color: var(--movie-text);
+  background-color: var(--movie-background);
+  animation: movie-theme-in 0.6s var(--ease) backwards;
+  transition: background-color 0.52s var(--ease),
+              border-color 0.52s var(--ease),
+              color 0.52s var(--ease),
+              box-shadow 0.52s var(--ease);
+}
+
+/* Размытый постер обрезается рамкой hero и не перехватывает указатель. */
+.detail[data-movie-theme="true"] .detail-hero::before {
+  content: "";
+  position: absolute;
+  inset: -16% -10%;
+  z-index: -2;
+  background-image: var(--movie-poster);
+  background-position: center;
+  background-size: cover;
+  filter: blur(46px) saturate(1.18) brightness(0.72);
+  transform: scale(1.1);
+  opacity: 0.92;
+  pointer-events: none;
+  animation: movie-backdrop-in 0.8s var(--ease) backwards;
+  transition: opacity 0.6s var(--ease), filter 0.6s var(--ease);
+}
+
+/* Затемняющий градиент поверх постера сохраняет контраст палитрового текста. */
+.detail[data-movie-theme="true"] .detail-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--movie-background) 88%, #000) 0%,
+      color-mix(in srgb, var(--movie-background) 90%, transparent) 34%,
+      color-mix(in srgb, var(--movie-background) 88%, transparent) 66%,
+      color-mix(in srgb, var(--movie-background) 90%, #000) 100%
+    ),
+    radial-gradient(
+      120% 90% at 16% 0%,
+      color-mix(in srgb, var(--movie-accent) 14%, transparent) 0%,
+      transparent 58%
+    );
+  box-shadow: inset 0 0 90px rgb(0 0 0 / .32);
+  animation: movie-overlay-in 0.7s var(--ease) backwards;
+  transition: opacity 0.6s var(--ease), background-color 0.6s var(--ease);
+}
+
+.detail[data-movie-theme="true"] .detail-hero :is(.eyebrow, .score b) {
+  color: var(--movie-theme-accent-text);
+}
+
+.detail[data-movie-theme="true"] .detail-hero :is(.muted, .description, .metadata, .score small) {
+  color: var(--movie-theme-muted);
+}
+
+.detail[data-movie-theme="true"] .detail-hero .metadata strong {
+  color: var(--movie-text);
+}
+
+.detail[data-movie-theme="true"] .detail-hero .score {
+  border-left-color: var(--movie-theme-control);
+}
+
+.detail[data-movie-theme="true"] .detail-hero .detail-poster {
+  background-color: var(--movie-surface);
+}
+
+.detail[data-movie-theme="true"] .detail-hero .poster-fallback {
+  color: var(--movie-theme-muted);
+  background: var(--movie-surface);
+}
+
+/* Кнопки hero не используют глобальные foreground-токены на фоне постера. */
+.detail[data-movie-theme="true"] .detail-hero .button {
+  border-color: var(--movie-theme-control);
+  background: var(--movie-theme-surface);
+  color: var(--movie-text);
+}
+
+.detail[data-movie-theme="true"] .detail-hero .button.primary {
+  border-color: var(--movie-accent);
+  background: color-mix(in srgb, var(--movie-accent) 22%, var(--movie-surface));
+  color: var(--movie-text);
+}
+
+.detail[data-movie-theme="true"] .detail-hero .button.subtle {
+  background: color-mix(in srgb, var(--movie-surface) 82%, var(--movie-background));
+}
+
+.detail[data-movie-theme="true"] .detail-hero .button:is(:hover, :focus-visible) {
+  border-color: var(--movie-accent);
+}
+
+.detail[data-movie-theme="true"] .detail-hero :is(a, button, input, select, textarea):focus-visible {
+  outline-color: var(--movie-text);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--movie-accent) 40%, transparent);
+}
+
+@keyframes movie-theme-in {
+  from {
+    background-color: var(--movie-surface);
+    border-color: transparent;
+    opacity: 0.72;
+  }
+}
+
+@keyframes movie-backdrop-in {
+  from {
+    opacity: 0;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes movie-overlay-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail[data-movie-theme="true"] .detail-hero,
+  .detail[data-movie-theme="true"] .detail-hero::before,
+  .detail[data-movie-theme="true"] .detail-hero::after {
+    animation: none;
+    transition: none;
+  }
+}
+
 .section { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .section-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
 .section-header h2 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; font-weight: 490; }

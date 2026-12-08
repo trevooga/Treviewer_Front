@@ -31,7 +31,85 @@ function feature(core) {
         hasProfile,
         renderComments,
         refreshSocialState,
+        validHttpUrl,
     } = core;
+
+    const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+    const THEME_COLORS = [
+        ["background", "--movie-background"],
+        ["surface", "--movie-surface"],
+        ["accent", "--movie-accent"],
+        ["text", "--movie-text"],
+    ];
+
+    let activePage = null;
+
+    function isActiveMoviePage(page, id) {
+        return (
+            activePage === page &&
+            page.isConnected === true &&
+            currentRoute().kind === "movie" &&
+            currentRoute().id === id
+        );
+    }
+
+    function isHexColor(value) {
+        return typeof value === "string" && HEX_COLOR.test(value);
+    }
+
+    function cssUrl(value) {
+        return `url("${String(value).replace(/["\\\n\r\f]/g, "\\$&")}")`;
+    }
+
+    /*
+     * Палитра принимается только целиком: все четыре цвета должны быть
+     * строгими #RRGGBB, а постер — проходить существующую проверку URL.
+     * Иначе тема не применяется и статья остаётся нейтральной.
+     */
+    function createMovieTheme(movie) {
+        const palette = movie?.palette;
+
+        if (!palette || typeof palette !== "object") {
+            return null;
+        }
+
+        const colors = {};
+
+        for (const [name] of THEME_COLORS) {
+            if (!isHexColor(palette[name])) {
+                return null;
+            }
+
+            colors[name] = palette[name];
+        }
+
+        if (typeof validHttpUrl !== "function") {
+            return null;
+        }
+
+        const poster = validHttpUrl(movie?.poster?.preview_url);
+
+        return poster
+            ? { colors, poster: poster.href }
+            : null;
+    }
+
+    function applyMovieTheme(article, movie) {
+        const theme = createMovieTheme(movie);
+
+        if (!theme) {
+            return false;
+        }
+
+        for (const [name, property] of THEME_COLORS) {
+            article.style.setProperty(property, theme.colors[name]);
+        }
+
+        article.style.setProperty("--movie-poster", cssUrl(theme.poster));
+        article.dataset.movieTheme = "true";
+
+        return true;
+    }
 
     function createBackLink() {
         return node("a", {
@@ -61,6 +139,8 @@ function feature(core) {
             })
         );
 
+        activePage = page;
+
         setMain(page);
 
         try {
@@ -86,11 +166,7 @@ function feature(core) {
                     ),
                 ]);
 
-            if (
-                currentRoute().kind !==
-                    "movie" ||
-                currentRoute().id !== id
-            ) {
+            if (!isActiveMoviePage(page, id)) {
                 return;
             }
 
@@ -132,6 +208,12 @@ function feature(core) {
                 )
             );
 
+            applyMovieTheme(page, movie);
+
+            if (!isActiveMoviePage(page, id)) {
+                return;
+            }
+
             if (currentRoute().watch) {
                 const playerHeading = $(".player-section h2", page);
                 playerHeading.tabIndex = -1;
@@ -161,8 +243,16 @@ function feature(core) {
                 button(
                     "Попробовать снова",
                     "primary",
-                    () =>
-                        render(id)
+                    () => {
+                        if (
+                            isActiveMoviePage(
+                                page,
+                                id
+                            )
+                        ) {
+                            render(id);
+                        }
+                    }
                 )
             );
         }

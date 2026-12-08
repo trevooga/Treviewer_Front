@@ -74,8 +74,9 @@ app.js owns:  DOM helpers, API client, session lifecycle, shared state, global
               backdrop mechanics and confirmation composition live in
               modal-ui.js. The movie-page loading
               and composition live in movie-page.js: movie/comments loading,
-              loading/error/retry states, DOM composition order, stale-route
-              guard, watch focus/scroll, and signed-in social refresh. app.js
+              loading/error/retry states, DOM composition order, current-article/
+              stale-route guard, article-local palette/poster validation and
+              theming, watch focus/scroll, and signed-in social refresh. app.js
               keeps route parsing/dispatch and the adapter, not the page
               implementation.
               The movie-detail presentation builders (hero, people, fallback
@@ -186,7 +187,8 @@ moved to `comments.js`; `app.js` keeps the `validateComment` test adapter, and
 `movie-page.js` calls the injected comments render callback. The player section
 has moved to `player.js`; `app.js` keeps the `createPlayerSection` test adapter,
 and `movie-page.js` owns placement and watch-route focus/scroll. The movie-page
-loading/composition implementation has moved to `movie-page.js`; `app.js` keeps
+loading/composition and article-local palette/poster theming implementation has
+moved to `movie-page.js`; `app.js` keeps
 route parsing/dispatch and the thin `renderMovie(id)` adapter. The movie-detail
 presentation builders (`createDetailHero`, `createPeople`, and
 `createMarkSection`) have moved to `movie-detail.js`; `app.js` keeps the three
@@ -264,10 +266,10 @@ region/functions, the route/auth entry points (`openAuthModal`,
 - Collection routes are recognized and rendered by `genre-collections.js`; `app.js` still owns hash parsing, `navigate` dispatch and `document.title`. Late collection responses are guarded inside the feature by a request id plus the current hash/genre check, and leaving a collection route aborts its request.
 - The Friends tab and mobile profile use the `renderFriendsTab` adapter to `ext.accountTabs.renderFriends` with the API's avatar URL, the recipient's messaging permissions, and the same remove action; the mobile profile passes `{ showHeading: false }`. `boot()` updates the Back to top control when the page height changes, excluding the footer's own height.
 - All user text is rendered with `textContent` / `node({text})`; **never introduce `innerHTML`** (XSS policy).
-- Player URLs are validated by `player.js` against `CONFIG.trustedPlayerOrigins` and embedded in a sandboxed `iframe` (`createPlayerFrame`). `movie-page.js` places `ext.player.render(movie)` directly under the detail hero (`movie-page.js:109–111`) and owns watch-route focus/scroll (`movie-page.js:135–140`).
+- Player URLs are validated by `player.js` against `CONFIG.trustedPlayerOrigins` and embedded in a sandboxed `iframe` (`createPlayerFrame`). `movie-page.js` places `ext.player.render(movie)` directly under the detail hero (`movie-page.js:185–187`) and owns watch-route focus/scroll (`movie-page.js:217–222`).
 - `openAuthModal` is only a 3-line adapter (`app.js:1284–1286`). Current call sites remain in `requireAuth` (`730`), the header auth button (`755`), the comments guest prompt in `comments.js`, and the mobile profile guard (`1422`). The adapter delegates to `ext.auth.open(mode)`; no form construction, validation, switching, or submit logic remains in `app.js`.
 - Modal work is split cleanly: `createModalHeader`/`openModal`/`closeModal`/`openConfirmModal`/`isOpen` (`app.js:1260–1282`) are thin adapters to `ext.modalUI`. First-open trigger capture, background inerting (excluding `#modal-root` and `#toast-region`), wide/role/ARIA composition, initial focus, backdrop click, idempotent close, focus restoration only for a connected trigger, and confirm disable/close/error/retry behavior live in `modal-ui.js`. The global keydown handler stays in `app.js` (`1457–1470`) and calls `isOpen()` then `closeModal()` only for Escape; the preview Escape branch remains separate. `openPublicProfile` (`1288`) and `addFriend` (`1293`) keep the route/modal caller behavior and the toast region/functions stay in `app.js`.
-- `renderMovie` (`app.js:1211–1213`) is only a thin async adapter to `ext.moviePage.render(id)`; route parsing and `navigate` dispatch stay in `app.js`. The movie-page feature owns the movie/comment API orchestration: `GET /api/v1/movies/:id` plus the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` with `auth:false`; a comments failure resolves to `[]`, so the movie still renders with the empty-comments state. It composes the back link, hero, player, people, profile review/tag (or the fallback mark section when no profile feature is present), and comments (`movie-page.js:102–133`), then applies the route/stale guard, watch focus, and signed-in social refresh (`movie-page.js:89–95`, `135–143`). `validateComment` (`app.js:1251–1253`) is only a test/API adapter to `ext.comments.validate`; `createPlayerSection` (`app.js:1256–1258`) is likewise only a compatibility adapter to `ext.player.render`; `createDetailHero`/`createPeople`/`createMarkSection` (`app.js:1215–1225`) are thin adapters to `ext.movieDetail`.
+- `renderMovie` (`app.js:1211–1213`) is only a thin async adapter to `ext.moviePage.render(id)`; route parsing and `navigate` dispatch stay in `app.js`. The movie-page feature owns the movie/comment API orchestration: `GET /api/v1/movies/:id` plus the initial `GET /api/v1/movies/:id/comments?page=1&limit=50` with `auth:false`; a comments failure resolves to `[]`, so the movie still renders with the empty-comments state. It composes the back link, hero, player, people, profile review/tag (or the fallback mark section when no profile feature is present), and comments (`movie-page.js:173–211`), applies the validated palette/poster theme only to the active article (`movie-page.js:69–112`), then re-checks the current article before watch focus and signed-in social refresh (`movie-page.js:213–225`). `validateComment` (`app.js:1251–1253`) is only a test/API adapter to `ext.comments.validate`; `createPlayerSection` (`app.js:1256–1258`) is likewise only a compatibility adapter to `ext.player.render`; `createDetailHero`/`createPeople`/`createMarkSection` (`app.js:1215–1225`) are thin adapters to `ext.movieDetail`.
 - Social state is split cleanly: `refreshSocialState`/`toggleFavorite`/`isValidMark`/`setMark` (`app.js:1229–1249`) are adapters to `ext.socialState`; the favorite/mark endpoint calls, response filtering, `state.favorites`/`state.marks` writes, picker/note refresh, auth checks, toasts and API-error formatting live in `social-state.js`. `isFavorite`/`getMark` remain app closures over the shared `state`, and session lifecycle/routing stay in `app.js`.
 
 ### `auth.js` (352 lines) — login / registration modal
@@ -346,7 +348,7 @@ globals.
 requiring `app.js`, so `movie-page.js` can use the comments render callback and
 the guest prompt can reach the real auth feature.
 
-**Integration point:** `movie-page.js:125–133` calls the injected comments render
+**Integration point:** `movie-page.js:201–209` calls the injected comments render
 callback from the initial fetch; `app.js:1251–1253` delegates `validateComment`
 to this module.
 
@@ -380,10 +382,10 @@ no `app.js` closure, and creates no mutable globals.
 | Feature export | 122–128 | returns `{ name: "player", render }` and pushes into `TREVIEWER_FEATURES` |
 
 **Integration / load order:** `movie-page.js` calls the injected player render
-callback between the detail hero and the people block (`movie-page.js:109–111`),
+callback between the detail hero and the people block (`movie-page.js:185–187`),
 so the section appears directly under the movie card and starts loading
 automatically. The watch route (`#/movie/<id>/watch`) still focuses and scrolls
-to `.player-section h2` in `movie-page.js` (`135–140`). `app.js:1256–1258` keeps
+to `.player-section h2` in `movie-page.js` (`217–222`). `app.js:1256–1258` keeps
 `createPlayerSection(movie)` as a thin compatibility adapter for existing tests;
 there is no duplicate player implementation in `app.js` or `movie-page.js`.
 `index.html` loads `player.js` exactly once after `comments.js` and before
@@ -879,8 +881,9 @@ test script order. Phase 12 is a **presentation-only** extraction: this module
 owns `createDetailHero`, `createPeople`, and `createMarkSection`; it does not own
 the movie route, movie/comment requests, player/comments/profile placement,
 watch focus, favorite/mark persistence (`social-state.js`), or any API contract.
-`movie-page.js` retains the movie-route loading/composition, route/stale guard,
-API calls, placement, and watch/social behavior; `app.js` keeps route dispatch,
+`movie-page.js` retains the movie-route loading/composition, current-article/
+stale guard, API calls, placement, article-local palette/poster theming, and
+watch/social behavior; `app.js` keeps route dispatch,
 the thin `renderMovie` adapter, thin adapters for the three builders, and the
 frozen-core wiring.
 
@@ -918,11 +921,12 @@ creates no mutable globals.
 | Feature export | 455–463 | returns `{ name: "movieDetail", createDetailHero, createPeople, createMarkSection }` and pushes into `TREVIEWER_FEATURES` at 463 |
 
 **Route composition / fallback:** `movie-page.js` `render(id)`
-(`movie-page.js:48–169`) keeps the movie and comments API calls and the
-stale-route guard, then appends, in order: back link, hero, player, people,
-profile review/tag sections when the profile feature exists, otherwise
+(`movie-page.js:126–259`) keeps the movie and comments API calls and the
+current-article/stale guard, then appends, in order: back link, hero, player,
+people, profile review/tag sections when the profile feature exists, otherwise
 `createMarkSection(movie)` as the existing fallback rating picker, then the
-comments renderer. Watch-route focus/scroll and signed-in
+comments renderer; it then applies the validated palette/poster theme to that
+article only. Watch-route focus/scroll and signed-in
 `refreshSocialState()` also stay in this feature; `app.js` keeps route parsing
 and the `renderMovie` adapter. The three app adapters at `app.js:1215–1225`
 delegate to `ext.movieDetail`, and the compatibility exports remain at
@@ -994,7 +998,7 @@ selection, auth prompts and API-error formatting are unchanged. No route,
 session, catalog, comments, player, profile or UI-label contract changed.
 
 **Integration / load order:** `restoreSession` (`app.js:696`) and signed-in
-`movie-page.js` (`movie-page.js:141–143`) call the `refreshSocialState` adapter;
+`movie-page.js` (`movie-page.js:223–225`) call the `refreshSocialState` adapter;
 the auth feature receives the same callback through `core` after login. The
 movie-detail builders receive `isFavorite`/`toggleFavorite`/`getMark`/`setMark`
 from `app.js` (`app.js:1501–1506`), so their callbacks now reach this module via
@@ -1017,53 +1021,67 @@ exactly-once lint/coverage/Docker/release registration;
 `tests/account.test.js` includes `socialState` in the shared feature
 registry/order inventory and still asserts every feature loads before `app.js`.
 
-### `movie-page.js` (179 lines) — movie route page loading and composition
+### `movie-page.js` (269 lines) — movie route page loading, palette theming and composition
 Feature module (`name: "moviePage"`), registered via `TREVIEWER_FEATURES` and
 loaded after `social-state.js`, before `app.js`, in the deferred browser and test
 script order. Phase 14 is a bounded extraction: this module owns the
 movie-route page loading, loading/error/retry states, movie/comments requests,
 stale-route guard, DOM composition order, watch-route focus/scroll, and the
-signed-in social refresh. `app.js` keeps route parsing/dispatch and only the thin
-`renderMovie(id)` adapter plus the frozen-core wiring. The module does **not**
-own route parsing, session ownership, `setMain`, shared DOM primitives, the
-player/comments/profile implementations, or the social-state handlers.
+signed-in social refresh. It also owns the movie-only palette and poster
+validation, the article-local theme application/reset, and the current-article
+guard that keeps a stale response from theming another page. `app.js` keeps
+route parsing/dispatch and only the thin `renderMovie(id)` adapter plus the
+frozen-core wiring. The module does **not** own route parsing, session ownership,
+`setMain`, shared DOM primitives, the player/comments/profile implementations,
+or the social-state handlers.
 
 **Public contract:** `ext.moviePage.render(id)` is async, installs the loading
 article through the injected `setMain`, loads the movie and comments, and
-resolves after composition (or after the error state is installed). `app.js`
+resolves after composition (or after the error state is installed). It themes
+only the active article: an optional `movie.palette` is accepted only when all
+four `background`/`surface`/`accent`/`text` values are strict `#RRGGBB`, and the
+poster must pass `validHttpUrl`; otherwise the article stays neutral and no
+theme variables are written. Only `name` and `render` are public. `app.js`
 `renderMovie(id)` (`app.js:1211–1213`) returns `ext.moviePage.render(id)` and
-keeps the historical async contract. Only `name` and `render` are public.
+keeps the historical async contract.
 
 **Injected dependencies (exact `core` destructuring):**
 `node`, `button`, `clear`, `$`, `setMain`, `api`, `currentRoute`, `isSignedIn`,
 `readApiError`, `createDetailHero`, `createPeople`, `createMarkSection`,
 `createPlayerSection`, `createReviewSection`, `createTagSection`, `hasProfile`,
-`renderComments`, `refreshSocialState`.
+`renderComments`, `refreshSocialState`, `validHttpUrl`.
 They come from the frozen `core` assembled in `initFeatures`
 (`app.js:1479–1520`). `createReviewSection`/`createTagSection` are app callbacks
 that reach `ext.profile`, `renderComments` reaches `ext.comments`,
 `createPlayerSection` reaches `ext.player`, and the three detail builders reach
-`ext.movieDetail`; the module reads no feature global and creates no mutable
-globals. `hasProfile()` preserves the review/tag versus fallback-mark choice.
+`ext.movieDetail`; `validHttpUrl` reaches the shared app URL helper, so the
+frontend never reads poster pixels or trusts an unchecked URL. The module reads
+no feature global and creates no mutable globals. `hasProfile()` preserves the
+review/tag versus fallback-mark choice.
 
 | Area | Lines | Key functions / behavior |
 | --- | --- | --- |
-| Feature setup / back link | 8–46 | exact core destructuring; `createBackLink()` returns the existing `← Вернуться к каталогу` hash link |
-| `render(id)` loading | 48–64 | builds `article.detail` with the back link and `skeleton h-440`, then calls `setMain(page)` synchronously |
-| Movie + comments requests | 66–87 | `Promise.all` of exactly `GET /api/v1/movies/:id` and `GET /api/v1/movies/:id/comments?page=1&limit=50`, both with `auth:false`; the comments promise catches to `[]`, so a comments failure still renders the movie |
-| Stale-route guard | 89–95 | returns before clearing/filling when `currentRoute().kind !== "movie"` or `currentRoute().id !== id` |
-| Composition order | 97–133 | clears the loading article and appends back link, `createDetailHero(movie)`, `createPlayerSection(movie)`, `createPeople(movie)`, review/tag sections when `hasProfile()` is true (otherwise `createMarkSection(movie)`), `createTagSection(movie)` only with a profile, and `renderComments(id, Array.isArray(comments) ? comments : [])` |
-| Watch focus / social refresh | 135–143 | on `currentRoute().watch`, focuses and scrolls to `.player-section h2`; then calls `refreshSocialState()` only when `isSignedIn()` |
-| Error / retry | 144–168 | clears the article and renders back link, `div.error-state` with `readApiError(error, "Не удалось открыть фильм.")`, and a `Попробовать снова` button that calls `render(id)` again |
-| Feature export | 171–174 | returns `{ name: "moviePage", render }` and pushes into `TREVIEWER_FEATURES` at 177 |
+| Feature setup / theme validation | 14–124 | exact core destructuring including `validHttpUrl`; `HEX_COLOR`/`THEME_COLORS`, private `activePage`, `isActiveMoviePage`, `isHexColor`, `cssUrl`, `createMovieTheme` (complete four-color palette plus a validated poster or `null`), `applyMovieTheme`, and `createBackLink()` for the existing `← Вернуться к каталогу` hash link |
+| `render(id)` loading | 126–144 | builds `article.detail` with the back link and `skeleton h-440`, records `activePage`, then calls `setMain(page)` synchronously |
+| Movie + comments requests | 146–167 | `Promise.all` of exactly `GET /api/v1/movies/:id` and `GET /api/v1/movies/:id/comments?page=1&limit=50`, both with `auth:false`; the comments promise catches to `[]`, so a comments failure still renders the movie |
+| Current-article guard | 47–54, 169–171, 213–215 | `isActiveMoviePage` requires the same `activePage`, a connected article, and a matching `currentRoute()` kind/id; the render path re-checks it before composing, theming, and focusing so stale responses cannot update or theme another route |
+| Composition order | 173–211 | clears the loading article and appends back link, `createDetailHero(movie)`, `createPlayerSection(movie)`, `createPeople(movie)`, review/tag sections when `hasProfile()` is true (otherwise `createMarkSection(movie)`), `createTagSection(movie)` only with a profile, and `renderComments(id, Array.isArray(comments) ? comments : [])`; then `applyMovieTheme(page, movie)` sets `--movie-background`/`--movie-surface`/`--movie-accent`/`--movie-text`, `--movie-poster` and `data-movie-theme="true"` only on that article, or leaves it unthemed |
+| Watch focus / social refresh | 217–225 | on `currentRoute().watch`, focuses and scrolls to `.player-section h2`; then calls `refreshSocialState()` only when `isSignedIn()` |
+| Error / retry | 226–258 | clears the article and renders back link, `div.error-state` with `readApiError(error, "Не удалось открыть фильм.")`, and a `Попробовать снова` button that calls `render(id)` again while the page is still active; loading, error and route changes replace/remove the themed article, so no movie theme variables survive into the next route |
+| Feature export | 261–264 | returns `{ name: "moviePage", render }` and pushes into `TREVIEWER_FEATURES` at 267 |
 
 **Behavior contract:** the API paths, `auth:false` options, comments `[]`
 fallback, Russian error text, retry control, stale-response rejection, DOM order,
 watch focus/scroll, and post-render social refresh are unchanged from the former
-`app.js` implementation. Route parsing/dispatch, the existing error-path route
-behavior, `setMain`, session lifecycle, and the player/comments/profile/
-movie-detail/social-state implementations stay outside this module. All text is
-built with `node`/`textContent`; no `innerHTML` was added.
+`app.js` implementation. Palette colors are re-validated in the browser as strict
+`#RRGGBB` before any CSS is written; poster-derived CSS is limited to a
+`url("…")` custom property after `validHttpUrl`, and no palette/poster is applied
+to the header, catalog, collections, profile or other routes. Missing, partial,
+malformed or CSS-like palettes and missing/invalid posters simply produce a
+neutral article. Route parsing/dispatch, the existing error-path route behavior,
+`setMain`, session lifecycle, and the player/comments/profile/movie-detail/
+social-state implementations stay outside this module. All text is built with
+`node`/`textContent`; no `innerHTML` was added.
 
 **Load order / packaging:** `index.html` loads `movie-page.js` exactly once at
 line 31, after `social-state.js` (line 30) and before `modal-ui.js` (line 32)
@@ -1076,9 +1094,16 @@ static archive include `movie-page.js` exactly once.
 app-adapter delegation, loading and exact movie/comments requests, optional
 comments failure, stale route responses, successful DOM composition order,
 review-versus-mark fallback and tags, watch focus/scroll, signed-in social
-refresh, movie failure/retry, and unchanged route behavior. Shared
-packaging assertions live in `tests/feature-packaging.test.js` (exact
-feature-script sequence and exactly-once lint/coverage/Docker/release
+refresh, movie failure/retry, and unchanged route behavior. It is also the
+regression owner for movie theming: a valid palette/backdrop is applied only to
+the active `article.detail` and never to the header; missing/partial/malformed
+and CSS-injection-like palettes are ignored; missing/null/empty/`javascript:`/
+`data:`/malformed posters are refused; loading and error states stay unthemed;
+late successes/failures and route changes cannot leak or apply theme values; and
+the CSS assertions cover readable text/controls, the blurred backdrop plus
+gradient overlay, and `prefers-reduced-motion`. `styles.css` owns those scoped
+rules. Shared packaging assertions live in `tests/feature-packaging.test.js`
+(exact feature-script sequence and exactly-once lint/coverage/Docker/release
 registration), and `tests/account.test.js` includes `moviePage` in the shared
 feature registry/order inventory while still asserting every feature loads
 before `app.js`; `tests/catalog.test.js` is not expanded for movie-page
@@ -1231,7 +1256,7 @@ and decrypts locally. Cursors use PostgreSQL timestamp precision + message id.
 Stream is closed when the tab is hidden/offline; polling fallback is 60 s.
 Any reverse proxy must disable buffering for this endpoint.
 
-### `styles.css` (1,292 lines) — all styling
+### `styles.css` — all styling
 Single stylesheet. Two value blocks: dark tokens on `:root`, light overrides on
 `:root[data-theme="light"]`. Theme is toggled by `applyTheme` in `app.js`.
 
@@ -1240,6 +1265,7 @@ Single stylesheet. Two value blocks: dark tokens on `:root`, light overrides on
 | Design tokens / base / header | 1–151 |
 | Brand mark, background animation, startup screen | 152–391 |
 | Movie/detail page | 392–445 |
+| Scoped movie detail theme (palette, blurred poster backdrop, gradient overlay, reduced motion) | 428–575 |
 | Account | 446–473 |
 | Modals & toasts | 474–524 |
 | Mobile layout | 525–590 |
@@ -1256,6 +1282,16 @@ Single stylesheet. Two value blocks: dark tokens on `:root`, light overrides on
 | Share | 832–862 |
 | Genre collections (wrapping labels, tiles, accents, ambient background, fixed 25-card pager) | 863–1246 |
 | Performance (content-visibility etc.) | 1187–1231 |
+
+Movie theming is intentionally scoped to `.detail[data-movie-theme="true"]`.
+The block consumes the inline `--movie-background`/`--movie-surface`/
+`--movie-accent`/`--movie-text`/`--movie-poster` values from `movie-page.js`,
+derives muted/line/control colors, renders the blurred poster backdrop
+(`::before`) with a darkening gradient overlay (`::after`), keeps text, buttons
+and focus rings readable, and transitions colors smoothly. A
+`prefers-reduced-motion: reduce` block removes those transitions/animations.
+These rules do not change global tokens, the header, catalog cards, collections
+or profile styling. `tests/player.test.js` owns the CSS regression assertions.
 
 Change here when: any visual/layout/responsive behavior. Prefer editing existing
 custom properties instead of hard-coding colors.
@@ -1282,7 +1318,7 @@ Brand mark + favicon used via CSS `mask` and `link rel="icon"`.
 - `auth.test.js` — 7 tests: feature registration and public `open`; opening through the real `#auth-button` adapter and switching via `.auth-switch button`; username/password/display-name validation with no requests; successful login contract, session, `login` event, modal close, social and route refresh; successful registration → login transition; API error display and submit re-enable; and static packaging checks for script order, CI scripts, Docker and the release archive.
 - `api.test.js` — API client, CSRF/cookie headers, error mapping, stale session restore.
 - `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape; the `catalogControls` contract and search/filter behavior: registration, sanitization/max-length/space preservation, debounce scheduling, immediate submit, page reset, search delegation and heading focus; every filter group/option/label, numeric boundaries, chip add/remove/duplicate/20-item cap, apply, and full reset retaining page size. Also the `catalogPage` composition contract: single registration and route delegation through the app adapter with injected form adapters, exact Russian DOM before health/search, loading skeletons and awaited search/`skipHealth`, cleanup order, page-size select/stepper values/boundaries/status/page reset/search delegation without new persistence, and both grid/list transitions with class/state/preview positioning/localStorage/`aria-pressed`. Also the `catalogSearch` execution contract: registration and app adapters; search parameter/query generation and order, URL encoding, `auth:false`, filter validation/error paths; cache hit/miss/key/invalid-data/invalidation and debounce cancellation; abort/stale/route-transition guards; results DOM/order/count and preview integration through injected adapters; page fetch behavior and pagination boundaries/reset/delegation. Plus the genre-collections contract/routes: index/detail aliases, encoded and malformed genres, unknown/invalid genre handling, titles/navigation, exact `GET /api/v1/movies/collections?genre=` with `auth:false` and an abort signal, loading/empty/error/retry, provider order/100-film cap, generic long-label wrapping (`.genre-card-title` DOM/class plus the relevant CSS), smooth hover/focus exit without restarting and reduced-motion suppression, fixed 25-card client-side pages across fewer-than-25/exactly-25/more-than-25 records with a shorter final page, previous/next navigation and disabled boundaries, page reset when changing genre, no refetch during page navigation, no user-selectable page size, no client cache/fresh refetch, late success/failure and route-switch abort guards, and movie-card navigation. Shared script loading and packaging assertions live in `tests/feature-packaging.test.js` to keep this behavior suite focused.
-- `player.test.js` — player feature registration and the `render` contract through both `ext.player` and the `app.createPlayerSection` adapter; automatic movie-page placement under the detail hero; exact `GET /api/v1/movies/:id/player` path with `auth:false` and no logout on 401; trusted origin acceptance plus malformed/non-HTTP(S)/untrusted rejection; all iframe security attributes and cleaned title; loading/failure classes and invalid-ID behavior; the Russian load fallback; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY`, and the release archive. It also covers the `movieDetail` feature registration/adapter delegation, hero title/alternative/metadata/ratings/description/poster bounds and favorite/share/profile integration, people ordering/18-person cap/safe photos/fallbacks/empty state, fallback mark picker state/labels/signed-in and guest notes/callbacks, movie route composition and watch focus, and `movie-detail.js` loading/packaging exactly once before `social-state.js` and `app.js`. It now also covers the `moviePage` feature registration and thin `app.renderMovie` delegation; loading and exact movie/comments requests with `auth:false`; optional comments failure; stale route responses; successful DOM composition order and the review-versus-mark/tag fallback; watch focus/scroll; signed-in social refresh; movie failure/retry; and unchanged route behavior. `tests/feature-packaging.test.js` owns the shared exact-once script-order, lint/coverage, Docker and release checks for `movie-page.js`.
+- `player.test.js` — player feature registration and the `render` contract through both `ext.player` and the `app.createPlayerSection` adapter; automatic movie-page placement under the detail hero; exact `GET /api/v1/movies/:id/player` path with `auth:false` and no logout on 401; trusted origin acceptance plus malformed/non-HTTP(S)/untrusted rejection; all iframe security attributes and cleaned title; loading/failure classes and invalid-ID behavior; the Russian load fallback; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY`, and the release archive. It also covers the `movieDetail` feature registration/adapter delegation, hero title/alternative/metadata/ratings/description/poster bounds and favorite/share/profile integration, people ordering/18-person cap/safe photos/fallbacks/empty state, fallback mark picker state/labels/signed-in and guest notes/callbacks, movie route composition and watch focus, and `movie-detail.js` loading/packaging exactly once before `social-state.js` and `app.js`. It now also covers the `moviePage` feature registration and thin `app.renderMovie` delegation; loading and exact movie/comments requests with `auth:false`; optional comments failure; stale route responses; successful DOM composition order and the review-versus-mark/tag fallback; watch focus/scroll; signed-in social refresh; movie failure/retry; and unchanged route behavior. It is also the regression owner for movie theming: valid palette colors and a validated poster are applied only to the active `article.detail`, malformed/partial/CSS-like palettes and missing/invalid posters are rejected, loading/error/route-change and late-response cases stay unthemed, and readable text/controls plus the `styles.css` backdrop, gradient overlay and reduced-motion rules are asserted. `tests/feature-packaging.test.js` owns the shared exact-once script-order, lint/coverage, Docker and release checks for `movie-page.js`.
 - `social-state.test.js` — 12 focused tests for the `socialState` feature: exactly-once registration and all four app-adapter delegations; signed-out no-op refresh and signed-in valid/invalid favorite/mark records with exact `?page=1&limit=50` requests; 401 warning suppression versus other refresh failure logging; favorite PUT/DELETE, state/control/toast updates, API failure and invalid-id/guest auth prompt; mark validation, exact `{ mark }` PUT body, picker/note/toast success and failure, guest/invalid marks; and movie-route refresh updating `#mark-note`/`#mark-picker` without changing the hash or route.
 - `modal-ui.test.js` — 13 focused `modalUI` tests: exactly-once registration and the five app-adapter delegations; header/role/ARIA/wide composition and the close button; initial-focus priority and fallbacks; background inerting/exclusion/preserved inertness; replacing an open modal without recapturing state; connected/disconnected trigger focus restoration; interior/backdrop click and idempotent close; Escape closing only an open modal; confirm success/error/API formatting/retry and non-API fallback; and real auth/profile caller behavior. Shared script order and exactly-once package wiring checks live in `tests/feature-packaging.test.js`.
 - `account.test.js` — account shell/`accountShell` contract and `render`/`renderTab` behavior; signed-out account route with no account API call; authenticated shell, `/api/v1/me` refresh, display-name/cache/header update and stale account/page guards; tab selection/dispatch, profile review precedence and list adapters; display-name validation/update/API failure/control recovery; password length/UTF-8 validation, exact payload, `password-changed`, field clearing/error/control recovery; delete modal open/cancel, exact request/payload, sign-out/redirect/toast, API failure and control state. Also the account tab/`accountTabs` contract and app-adapter compatibility; favorites request/state update, alias merging, same-title distinct films, empty/error/stale behavior; marks grouping with multiple saved aliases, canonical title/ID fallback, deletion of all grouped IDs, 404/retry and account/target guards; friends heading on/off, fallback name/avatar, safe links, remove failure/success, message eligibility and `compose`; and static packaging for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY` and the release archive, including `account-shell.js` once after `account-tabs.js` and before `app.js`; the shared feature registry/order inventory also includes `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`, `catalog-cards.js`, `movie-detail.js`, `social-state.js`, `movie-page.js`, and `modal-ui.js` once after `genre-collections.js` and before `app.js`.
@@ -1338,7 +1374,7 @@ Agent tooling/instructions only. **Not part of the shipped app**; ignore when ed
 | `#/collections` | `collections` | `renderCollections` adapter (`app.js:1030`) → `ext.genreCollections.renderCollections` (`genre-collections.js:422`) | public |
 | `#/collections/<genre>` | collection | `renderCollection` adapter (`app.js:1054`) → `ext.genreCollections.renderCollection` (`genre-collections.js:805`) | public |
 | `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; aliases and encoding handled by `ext.genreCollections.matchRoute` (`genre-collections.js:128`) | public |
-| `#/movie/<id>` | `movie` | `renderMovie` adapter (`app.js:1211`) → `ext.moviePage.render` (`movie-page.js:48`) composes `ext.movieDetail`, `ext.player`, `ext.profile`, and `ext.comments` callbacks | public |
+| `#/movie/<id>` | `movie` | `renderMovie` adapter (`app.js:1211`) → `ext.moviePage.render` (`movie-page.js:126`) composes `ext.movieDetail`, `ext.player`, `ext.profile`, and `ext.comments` callbacks and applies the article-local palette theme | public |
 | `#/movie/<id>/watch` | `movie` (+`watch`) | `ext.moviePage.render`, scrolls/focuses the player section | public |
 | `#/user/<id>` | `user` | `ext.profile.renderUser` (`profile.js:188`) | public |
 | `#/profile` | `profile` | `renderAccount` adapter (`app.js:1326`) → `ext.accountShell.render` → profile tab | required |
@@ -1436,12 +1472,12 @@ README's endpoint table is the canonical high-level list.
 | Catalog results/preview/cards | `catalog-search.js` `renderSearchResults` (`343`); `catalog-cards.js` `openCatalogPreview`, `posterElement`, `createMovieCard`; app adapters at `app.js:1086–1152` |
 | Missing catalog fields or posters | `catalog-search.js` `isCompleteCatalogMovie` (`326`); `app.js` `posterUrls` (`1106`); `catalog-cards.js` poster render/fallback; `tests/catalog.test.js` |
 | Genre collections | `genre-collections.js` `decorateGenreTile` (`295`: wrapping, pointer/focus and WAAPI handoff), `handleMotionPreference` (`104`), `createCollectionAmbient` (`590`), `matchRoute` (`213`), `titleForRoute` (`245`), `renderCollections` (`643`), `fetchCollection` (`742`), `normalizeCollectionMovies` (`751`), `collectionPageCount` (`783`), `renderCollectionPagination` (`818`), `goToCollectionPage` (`878`), `renderCollectionResults` (`908`), `renderCollectionError` (`963`), `renderCollection` (`1027`); adapters `app.js:1018–1054`; `tests/catalog.test.js` |
-| Movie page loading/composition/layout | `movie-page.js` `render` (`48`), loading shell (48–64), exact movie/comments requests (66–87), stale guard (89–95), composition order (97–133), watch/social (135–143), error/retry (144–168); adapter `renderMovie` (`app.js:1211–1213`); `movie-detail.js` `createDetailHero` (`28`), `createPeople` (`244`), `createMarkSection` (`367`); app adapters `app.js:1215–1225`; `tests/player.test.js` |
+| Movie page loading/composition/palette theme | `movie-page.js` `render` (`126`), loading shell (126–144), exact movie/comments requests (146–167), current-article/stale guard (47–54, 169–171, 213–215), composition order (173–211), `createMovieTheme` (`69`)/`applyMovieTheme` (`97`) for article-local palette/poster validation and reset, watch/social (217–225), error/retry (226–258); adapter `renderMovie` (`app.js:1211–1213`); `movie-detail.js` `createDetailHero` (`28`), `createPeople` (`244`), `createMarkSection` (`367`); app adapters `app.js:1215–1225`; scoped theme CSS in `styles.css:428–575`; `tests/player.test.js` |
 | Player blank/untrusted | `player.js` `render` (`25`), `fetchPlayerUrl` (`58`), `createPlayerFrame` (`79`), `loadPlayer` (`93`); adapter `createPlayerSection` (`app.js:1256–1258`); `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
 | Comments/replies/edit/delete | `comments.js` `render` (`28`), `buildCommentTree` (`152`), `createCommentThread` (`178`), `openReplyForm` (`211`), `createCommentForm` (`296`), `validate` (`379`), `editComment` (`447`), `deleteComment` (`510`); adapter `validateComment` (`app.js:1251–1253`); `tests/comments.test.js` |
 | Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`app.js:1284–1286`); `restoreSession` (`694`), `setSession` (`652`), `signOut` (`670`); call sites in `requireAuth` (`720`, callback `730`), header (`735`, callback `755`), comments guest prompt (`comments.js:62`), mobile guard (`app.js:1422`); `tests/auth.test.js` |
 | Favorites/marks/friends lists | `account-tabs.js` `renderFavorites` (`27`), `renderMarks` (`54`), `removeMarks` (`105`), `renderFriends` (`133`), `openFriendMessage` (`197`); adapters `renderFavoritesTab` (`app.js:1332`), `renderMarksTab` (`app.js:1336`), `renderFriendsTab` (`app.js:1340`); dispatch `ext.accountShell.renderTab` (`account-shell.js:214–254`); `tests/account.test.js` |
-| Favorite/mark state and requests | `social-state.js` `refreshSocialState` (`23`), `toggleFavorite` (`141`), `isValidMark` (`194`), `setMark` (`201`); app adapters `app.js:1229–1249`; movie-detail callbacks `app.js:1501–1506`; callers `restoreSession` (`app.js:694`), signed-in `renderMovie` (`movie-page.js:141–143`), post-login auth; `tests/social-state.test.js` |
+| Favorite/mark state and requests | `social-state.js` `refreshSocialState` (`23`), `toggleFavorite` (`141`), `isValidMark` (`194`), `setMark` (`201`); app adapters `app.js:1229–1249`; movie-detail callbacks `app.js:1501–1506`; callers `restoreSession` (`app.js:694`), signed-in `renderMovie` (`movie-page.js:223–225`), post-login auth; `tests/social-state.test.js` |
 | Account shell/profile settings/delete | `account-shell.js` `render` (`35`), `renderTab` (`214`), `createProfileTab` (`256`), `openDeleteAccountModal` (`588`); adapter `renderAccount` (`app.js:1324–1328`); `tests/account.test.js` |
 | Profile page/settings/avatar | `profile.js`; `renderUser` (`188`), `createSettingsPanel` (`677`) |
 | Reviews/tags | `profile.js`; `createReviewSection` (`311`), `createTagSection` (`442`), `renderMyReviews` (`718`) |
@@ -1476,7 +1512,8 @@ README's endpoint table is the canonical high-level list.
   cache, page fetching, results and pagination live only in
   `catalog-search.js`, favorite/mark refresh, validation, requests and
   state/UI updates live only in `social-state.js`, and the movie-route page
-  loading/composition lives only in `movie-page.js`. `openAuthModal` is an
+  loading/composition plus article-local palette/poster theming live only in
+  `movie-page.js`. `openAuthModal` is an
   adapter; the comments guest prompt receives it through `core`, and all
   header/mobile call sites keep calling that adapter. `validateComment` is only a
   thin adapter to `ext.comments.validate`; `createPlayerSection` is only a
@@ -1503,15 +1540,16 @@ README's endpoint table is the canonical high-level list.
   movie-detail extraction is presentation-only; it did not move API calls or
   routing. The social-state extraction moved only request/state handling; it did
   not move session, routing, toast/error primitives or the shared `state`. The
-  movie-page extraction moved only movie-route loading/composition; route
-  parsing, `setMain`, session, shared DOM primitives and the other feature
-  implementations stay where they are. The modal extraction moved only modal
+  movie-page extraction moved only movie-route loading/composition and the
+  article-local palette/poster theming; route parsing, `setMain`, session,
+  shared DOM primitives and the other feature implementations stay where they
+  are. The modal extraction moved only modal
   mechanics, confirmation composition and private trigger/background state; the
   keyboard handler, toast primitives, auth/profile route entry points and their
   callers stay in `app.js`.
 - `npm run lint` is only a syntax check (`node --check`), not a linter — still run it after edits.
 - Tests load the real scripts; after changing `app.js` exports (`module.exports` at the bottom), confirm `tests/` imports still resolve.
-- Hash routing + `setMain` means an async render must re-check `currentRoute()` before mutating the DOM to avoid writing into a stale page (see `movie-page.js` `render(id)`).
+- Hash routing + `setMain` means an async render must re-check `currentRoute()` before mutating the DOM to avoid writing into a stale page (see `movie-page.js` `render(id)`); movie palette/poster theming follows the same current-article guard so stale responses cannot theme another route.
 - `profile.js`, `messenger.js`, `auth.js`, `comments.js`, `player.js`,
   `account-tabs.js`, `account-shell.js`, `genre-collections.js`,
   `catalog-controls.js`, `catalog-page.js`, `catalog-search.js`,
