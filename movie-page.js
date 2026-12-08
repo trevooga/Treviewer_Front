@@ -31,7 +31,65 @@ function feature(core) {
         hasProfile,
         renderComments,
         refreshSocialState,
+        document: coreDocument,
+        createMovieTheme,
+        applyMovieTheme,
+        clearMovieTheme,
     } = core;
+
+    const pageDocument = coreDocument || globalThis.document;
+
+    let activePage = null;
+
+    function isActiveMoviePage(page, id) {
+        return (
+            activePage === page &&
+            page.isConnected === true &&
+            currentRoute().kind === "movie" &&
+            currentRoute().id === id
+        );
+    }
+
+    /*
+     * Вся тема маршрута живёт только на body: так её наследуют общий
+     * header/navigation, фон страницы и все секции фильма. Сброс
+     * синхронно инвалидирует текущий рендер, чтобы поздние ответы,
+     * включая повторный заход на тот же id, не могли вернуть тему.
+     */
+    function themeRoot() {
+        return pageDocument?.body || null;
+    }
+
+    function clearRouteTheme() {
+        const root = themeRoot();
+
+        if (!root || typeof clearMovieTheme !== "function") {
+            return false;
+        }
+
+        return clearMovieTheme(root);
+    }
+
+    function reset() {
+        activePage = null;
+
+        return clearRouteTheme();
+    }
+
+    function applyRouteTheme(page, id, movie) {
+        const root = themeRoot();
+
+        if (
+            !root ||
+            !isActiveMoviePage(page, id) ||
+            typeof createMovieTheme !== "function" ||
+            typeof applyMovieTheme !== "function"
+        ) {
+            return false;
+        }
+
+        return applyMovieTheme(root, createMovieTheme(movie));
+    }
 
     function createBackLink() {
         return node("a", {
@@ -46,6 +104,8 @@ function feature(core) {
     }
 
     async function render(id) {
+        reset();
+
         const page =
             node("article", {
                 className:
@@ -60,6 +120,8 @@ function feature(core) {
                     "skeleton h-440",
             })
         );
+
+        activePage = page;
 
         setMain(page);
 
@@ -86,11 +148,7 @@ function feature(core) {
                     ),
                 ]);
 
-            if (
-                currentRoute().kind !==
-                    "movie" ||
-                currentRoute().id !== id
-            ) {
+            if (!isActiveMoviePage(page, id)) {
                 return;
             }
 
@@ -132,6 +190,12 @@ function feature(core) {
                 )
             );
 
+            applyRouteTheme(page, id, movie);
+
+            if (!isActiveMoviePage(page, id)) {
+                return;
+            }
+
             if (currentRoute().watch) {
                 const playerHeading = $(".player-section h2", page);
                 playerHeading.tabIndex = -1;
@@ -142,6 +206,10 @@ function feature(core) {
                 refreshSocialState();
             }
         } catch (error) {
+            if (isActiveMoviePage(page, id)) {
+                clearRouteTheme();
+            }
+
             clear(page);
 
             page.append(
@@ -161,8 +229,16 @@ function feature(core) {
                 button(
                     "Попробовать снова",
                     "primary",
-                    () =>
-                        render(id)
+                    () => {
+                        if (
+                            isActiveMoviePage(
+                                page,
+                                id
+                            )
+                        ) {
+                            render(id);
+                        }
+                    }
                 )
             );
         }
@@ -171,6 +247,7 @@ function feature(core) {
     return {
         name: "moviePage",
         render,
+        reset,
     };
 }
 

@@ -289,6 +289,129 @@ function validHttpUrl(value) {
     }
 }
 
+// Тема фильма: строгая палитра из четырёх #RRGGBB и проверенный постер.
+// Список свойств фиксирован, поэтому произвольные ключи палитры не попадают
+// в CSS. Примитивы ниже работают только с переданным элементом.
+const MOVIE_THEME_COLORS = Object.freeze([
+    ["background", "--movie-background"],
+    ["surface", "--movie-surface"],
+    ["accent", "--movie-accent"],
+    ["text", "--movie-text"],
+]);
+
+const MOVIE_THEME_POSTER_PROPERTY = "--movie-poster";
+const MOVIE_THEME_MARKER = "data-movie-theme";
+const MOVIE_HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function movieThemeCssUrl(value) {
+    return `url("${String(value).replace(/["\\\n\r\f]/g, "\\$&")}")`;
+}
+
+function buildMovieTheme(colors, posterValue) {
+    if (!colors || typeof colors !== "object" || Array.isArray(colors)) {
+        return null;
+    }
+
+    const theme = {};
+
+    for (const [name] of MOVIE_THEME_COLORS) {
+        const value = colors[name];
+
+        if (typeof value !== "string" || !MOVIE_HEX_COLOR.test(value)) {
+            return null;
+        }
+
+        theme[name] = value;
+    }
+
+    const poster = validHttpUrl(posterValue);
+
+    if (!poster) {
+        return null;
+    }
+
+    theme.poster = poster.href;
+
+    return Object.freeze(theme);
+}
+
+function createMovieTheme(movie) {
+    const poster =
+        movie?.poster?.preview_url ??
+        (typeof movie?.poster === "string"
+            ? movie.poster
+            : undefined);
+
+    return buildMovieTheme(movie?.palette, poster);
+}
+
+// Примитив принимает либо фильм с palette/poster, либо уже собранную тему.
+function resolveMovieTheme(value) {
+    if (
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        value.palette
+    ) {
+        return createMovieTheme(value);
+    }
+
+    return buildMovieTheme(value, value?.poster);
+}
+
+function isMovieThemeTarget(element) {
+    return Boolean(
+        element &&
+            element.style &&
+            typeof element.style.setProperty === "function" &&
+            typeof element.style.removeProperty === "function" &&
+            typeof element.setAttribute === "function" &&
+            typeof element.removeAttribute === "function"
+    );
+}
+
+function clearMovieTheme(element) {
+    if (!isMovieThemeTarget(element)) {
+        return false;
+    }
+
+    for (const [, property] of MOVIE_THEME_COLORS) {
+        element.style.removeProperty(property);
+    }
+
+    element.style.removeProperty(MOVIE_THEME_POSTER_PROPERTY);
+    element.removeAttribute(MOVIE_THEME_MARKER);
+
+    return true;
+}
+
+function applyMovieTheme(element, value) {
+    if (!isMovieThemeTarget(element)) {
+        return false;
+    }
+
+    const theme = resolveMovieTheme(value);
+
+    if (!theme) {
+        clearMovieTheme(element);
+        return false;
+    }
+
+    for (const [name, property] of MOVIE_THEME_COLORS) {
+        element.style.setProperty(property, theme[name]);
+    }
+
+    element.style.setProperty(
+        MOVIE_THEME_POSTER_PROPERTY,
+        movieThemeCssUrl(theme.poster)
+    );
+
+    // Маркер ставится последним: до записи всех переменных темы нет.
+    element.setAttribute(MOVIE_THEME_MARKER, "true");
+
+    return true;
+}
+
 function node(tag, options = {}, children = []) {
     const element = document.createElement(tag);
 
@@ -875,6 +998,15 @@ function titleForRoute(route) {
 }
 
 async function navigate() {
+    /*
+     * Синхронно инвалидируем предыдущий рендер фильма и снимаем тему
+     * маршрута до разбора/dispatch и любых await. Так переход
+     * фильм→фильм, фильм→просмотр и уход с фильма, включая повторный
+     * заход на тот же id, не оставляют старую тему и не позволяют
+     * позднему ответу применить её к новому экрану.
+     */
+    ext.moviePage?.reset?.();
+
     const route = currentRoute();
 
     document.title = titleForRoute(route);
@@ -1488,7 +1620,8 @@ function initFeatures() {
         showToast, readApiError, openModal, closeModal, createModalHeader,
         openConfirmModal, isOpen, requireAuth, isSignedIn, cleanText, cleanSearchInput,
         utf8Length, isPositiveID,
-        validHttpUrl, setSession, refreshSocialState, openAuthModal,
+        validHttpUrl, createMovieTheme, applyMovieTheme, clearMovieTheme,
+        movieThemeCssUrl, setSession, refreshSocialState, openAuthModal,
         storeUserCache, renderHeader, signOut,
         fetchMovies, fetchMovieEntries, posterElement, createMovieCard, createSkeletons,
         readableType, formatNumber, pluralFilms, posterUrls, reducedMotion,
@@ -1551,6 +1684,10 @@ if (typeof module === "object" && module.exports) {
         cleanSearchInput,
         utf8Length,
         validHttpUrl,
+        createMovieTheme,
+        applyMovieTheme,
+        clearMovieTheme,
+        movieThemeCssUrl,
         clampInt,
         currentRoute,
         titleForRoute,

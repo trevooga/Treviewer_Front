@@ -420,6 +420,555 @@ body::before {
 .score b { display: block; font-family: var(--font-display); font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--accent-strong); }
 .score small { color: var(--muted); }
 
+/* ---------- Тема постера на маршруте фильма ---------- */
+
+/*
+ * Маркер живёт на body, поэтому палитра наследуется общим sticky-header,
+ * мобильной навигацией, фоном страницы и всеми секциями фильма. Цвета
+ * выводятся только из пяти проверенных переменных палитры; поверхности
+ * ограниченно смешиваются с фоном, чтобы не терять контраст текста.
+ */
+body[data-movie-theme="true"] {
+  --movie-theme-surface: color-mix(in srgb, var(--movie-surface) 32%, var(--movie-background));
+  --movie-theme-surface-strong: color-mix(in srgb, var(--movie-surface) 46%, var(--movie-background));
+  --movie-theme-inset: color-mix(in srgb, var(--movie-surface) 18%, var(--movie-background));
+  --movie-theme-header: color-mix(in srgb, var(--movie-surface) 24%, var(--movie-background));
+  --movie-theme-muted: color-mix(in srgb, var(--movie-text) 82%, var(--movie-background));
+  --movie-theme-line: color-mix(in srgb, var(--movie-text) 26%, transparent);
+  --movie-theme-control: color-mix(in srgb, var(--movie-text) 48%, transparent);
+  --movie-theme-accent-text: color-mix(in srgb, var(--movie-accent) 42%, var(--movie-text));
+  --movie-theme-focus: color-mix(in srgb, var(--movie-text) 78%, var(--movie-accent));
+  background-color: var(--movie-background);
+  color: var(--movie-text);
+  transition: background-color 0.52s var(--ease), color 0.52s var(--ease);
+}
+
+/*
+ * Постерный фон фиксирован за содержимым и остаётся виден ниже hero при
+ * прокрутке; он не перехватывает указатель и не меняет sticky-слои.
+ */
+body[data-movie-theme="true"]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--movie-background) 34%, transparent) 0%,
+      color-mix(in srgb, var(--movie-background) 62%, transparent) 42%,
+      color-mix(in srgb, var(--movie-background) 72%, transparent) 100%
+    ),
+    var(--movie-poster) center / cover no-repeat;
+  filter: blur(38px) saturate(1.12);
+  opacity: 0.64;
+  transform: scale(1.08);
+  animation: movie-page-backdrop-in 0.8s var(--ease) backwards;
+  transition: opacity 0.6s var(--ease), filter 0.6s var(--ease);
+}
+
+body[data-movie-theme="true"] .site-header {
+  border-bottom-color: var(--movie-theme-line);
+  background: var(--movie-theme-header);
+  color: var(--movie-text);
+  transition: background-color 0.52s var(--ease),
+              border-color 0.52s var(--ease),
+              color 0.52s var(--ease);
+}
+
+body[data-movie-theme="true"] .brand,
+body[data-movie-theme="true"] .desktop-nav a:is(:hover, .active),
+body[data-movie-theme="true"] .mobile-nav :is(a.active, button:hover) {
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] .desktop-nav a,
+body[data-movie-theme="true"] .mobile-nav :is(a, button) {
+  color: var(--movie-theme-muted);
+}
+
+body[data-movie-theme="true"] .desktop-nav a::after,
+body[data-movie-theme="true"] .mobile-nav a.active::before {
+  background: var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] .nav-badge {
+  background: var(--movie-theme-focus);
+  color: var(--movie-background);
+}
+
+body[data-movie-theme="true"] .mobile-nav {
+  border-top-color: var(--movie-theme-line);
+  background: var(--movie-theme-header);
+  transition: background-color 0.52s var(--ease),
+              border-color 0.52s var(--ease);
+}
+
+/* Кнопки и поля используют палитровые поверхности, а не глобальные токены. */
+body[data-movie-theme="true"] :is(.button, .profile-button, .icon-button, .text-button):not(.danger) {
+  border-color: var(--movie-theme-control);
+  color: var(--movie-text);
+  background: var(--movie-theme-surface);
+}
+
+body[data-movie-theme="true"] .icon-button,
+body[data-movie-theme="true"] .text-button {
+  border-color: transparent;
+  background: transparent;
+}
+
+body[data-movie-theme="true"] :is(.button, .profile-button, .icon-button):not(.danger):is(:hover, :focus-visible) {
+  border-color: var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] .button.primary {
+  border-color: var(--movie-theme-focus);
+  color: var(--movie-text);
+  background: color-mix(in srgb, var(--movie-accent) 26%, var(--movie-surface));
+}
+
+body[data-movie-theme="true"] .button.primary:hover {
+  background: color-mix(in srgb, var(--movie-accent) 38%, var(--movie-surface));
+}
+
+body[data-movie-theme="true"] .button.subtle {
+  background: color-mix(in srgb, var(--movie-surface) 54%, var(--movie-background));
+}
+
+body[data-movie-theme="true"] .button.active {
+  border-color: var(--movie-theme-focus);
+  color: var(--movie-text);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+body[data-movie-theme="true"] main :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea
+) {
+  border-color: var(--movie-theme-control);
+  color: var(--movie-text);
+  background-color: var(--movie-theme-surface);
+}
+
+body[data-movie-theme="true"] main :is(input, textarea)::placeholder {
+  color: var(--movie-theme-muted);
+}
+
+body[data-movie-theme="true"] main :is(input[type="checkbox"], input[type="radio"], input[type="range"], .style-chip input) {
+  accent-color: var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main :is(input, select, textarea):focus-visible {
+  outline-color: var(--movie-theme-focus);
+}
+
+/* Текст, метаданные и оценки. */
+body[data-movie-theme="true"] main :is(
+  .muted,
+  .description,
+  .metadata,
+  .score small,
+  .counter,
+  .criteria-label,
+  .back-link,
+  .empty
+) {
+  color: var(--movie-theme-muted);
+}
+
+body[data-movie-theme="true"] main :is(.eyebrow, .score b, .comment-author) {
+  color: var(--movie-theme-accent-text);
+}
+
+body[data-movie-theme="true"] main :is(.metadata strong, .metadata b) {
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] main .back-link:hover {
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] main .score {
+  border-left-color: var(--movie-theme-control);
+}
+
+/* Границы и поверхности нижних секций маршрута. */
+body[data-movie-theme="true"] main :is(
+  .section,
+  #comments-section,
+  .comment,
+  .comment-replies,
+  .review-card,
+  .person,
+  .tag-preview,
+  .style-chip,
+  .recommend-toggle,
+  .criteria-track,
+  .review-poster,
+  .player-section .player-shell,
+  .empty
+) {
+  border-color: var(--movie-theme-line);
+}
+
+body[data-movie-theme="true"] main :is(
+  .person,
+  .review-card,
+  .style-chip,
+  .recommend-toggle,
+  .criteria-track,
+  .tag-preview
+) {
+  background: var(--movie-theme-surface);
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] main #comments-section {
+  background: var(--movie-theme-surface-strong);
+}
+
+body[data-movie-theme="true"] main :is(.comment, .tag-row input, .review-editor textarea, .comment-form textarea) {
+  background: var(--movie-theme-inset);
+  border-color: var(--movie-theme-line);
+}
+
+body[data-movie-theme="true"] main :is(.person img, .person .person-photo) {
+  background: var(--movie-theme-surface-strong);
+}
+
+body[data-movie-theme="true"] main .comment-author {
+  color: var(--movie-theme-accent-text);
+}
+
+body[data-movie-theme="true"] main .comment-replies {
+  border-left-color: var(--movie-theme-line);
+}
+
+/* Оценки-маркеры, теги и отзывы сохраняют отдельные hover/selected состояния. */
+body[data-movie-theme="true"] main .mark-picker button {
+  border-color: var(--movie-theme-control);
+  background: var(--movie-theme-surface);
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] main .mark-picker button:hover {
+  border-color: var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main .mark-picker button.active {
+  border-color: var(--movie-theme-focus);
+  background: color-mix(in srgb, var(--movie-accent) 18%, var(--movie-surface));
+  color: var(--movie-text);
+  box-shadow: inset 0 -2px 0 var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main .style-chip:has(input:checked) {
+  border-color: var(--movie-theme-focus);
+  background: color-mix(in srgb, var(--movie-accent) 16%, var(--movie-surface));
+  box-shadow: inset 0 0 0 1px var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main .recommend-toggle .button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] main .recommend-toggle .button.active {
+  background: color-mix(in srgb, var(--movie-accent) 22%, var(--movie-surface));
+  color: var(--movie-text);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+body[data-movie-theme="true"] main .criteria-fill {
+  background: var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main .review-card:hover {
+  border-color: var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main .review-title:hover {
+  color: var(--movie-theme-accent-text);
+}
+
+body[data-movie-theme="true"] main .tag-editor {
+  --tag-color: var(--movie-theme-accent-text);
+}
+
+body[data-movie-theme="true"] main .swatch {
+  border-color: var(--movie-theme-surface);
+  box-shadow: 0 0 0 1px var(--movie-theme-line);
+}
+
+body[data-movie-theme="true"] main .swatch.active {
+  box-shadow: 0 0 0 2px var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main .swatches input[type="color"] {
+  border-color: var(--movie-theme-control);
+}
+
+/* Плеер: рамка и состояния загрузки/ошибки в цветах палитры. */
+body[data-movie-theme="true"] main .player-section .player-shell {
+  border-color: var(--movie-theme-line);
+  box-shadow: 0 16px 50px color-mix(in srgb, var(--movie-background) 62%, transparent);
+}
+
+body[data-movie-theme="true"] main .player-section .player-shell.loading {
+  background: linear-gradient(
+    110deg,
+    var(--movie-theme-surface) 25%,
+    color-mix(in srgb, var(--movie-text) 8%, var(--movie-theme-surface)) 40%,
+    var(--movie-theme-surface) 55%
+  );
+  background-size: 250% 100%;
+}
+
+body[data-movie-theme="true"] main .player-section .player-shell.failed {
+  background: var(--movie-theme-surface);
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] main .player-section .player-shell.failed .error-state {
+  border-color: transparent;
+  color: var(--movie-theme-muted);
+}
+
+/* Hero внутри маршрута сохраняет свою сетку, но получает палитровый постер. */
+body[data-movie-theme="true"] .detail .detail-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--movie-theme-line);
+  border-radius: calc(var(--radius) + 6px);
+  color: var(--movie-text);
+  background-color: var(--movie-background);
+  box-shadow: 0 18px 50px color-mix(in srgb, var(--movie-background) 55%, transparent);
+  animation: movie-theme-in 0.6s var(--ease) backwards;
+  transition: background-color 0.52s var(--ease),
+              border-color 0.52s var(--ease),
+              color 0.52s var(--ease),
+              box-shadow 0.52s var(--ease);
+}
+
+/* Размытый постер обрезается рамкой hero и не перехватывает указатель. */
+body[data-movie-theme="true"] .detail .detail-hero::before {
+  content: "";
+  position: absolute;
+  inset: -16% -10%;
+  z-index: -2;
+  background-image: var(--movie-poster);
+  background-position: center;
+  background-size: cover;
+  filter: blur(46px) saturate(1.18) brightness(0.9);
+  transform: scale(1.1);
+  opacity: 0.92;
+  pointer-events: none;
+  animation: movie-backdrop-in 0.8s var(--ease) backwards;
+  transition: opacity 0.6s var(--ease), filter 0.6s var(--ease);
+}
+
+/*
+ * Затемняющий/осветляющий слой строится из фона палитры, поэтому тёмный
+ * текст на светлом фоне и светлый на тёмном остаются читаемыми поверх
+ * произвольного постера.
+ */
+body[data-movie-theme="true"] .detail .detail-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--movie-background) 58%, transparent) 0%,
+      color-mix(in srgb, var(--movie-background) 72%, transparent) 38%,
+      color-mix(in srgb, var(--movie-background) 76%, transparent) 100%
+    ),
+    radial-gradient(
+      120% 90% at 16% 0%,
+      color-mix(in srgb, var(--movie-accent) 16%, transparent) 0%,
+      transparent 58%
+    );
+  box-shadow: inset 0 0 90px color-mix(in srgb, var(--movie-background) 58%, transparent);
+  animation: movie-overlay-in 0.7s var(--ease) backwards;
+  transition: opacity 0.6s var(--ease), background-color 0.6s var(--ease);
+}
+
+body[data-movie-theme="true"] .detail .detail-hero :is(.eyebrow, .score b) {
+  color: var(--movie-theme-accent-text);
+}
+
+body[data-movie-theme="true"] .detail .detail-hero :is(.muted, .description, .metadata, .score small) {
+  color: var(--movie-theme-muted);
+}
+
+body[data-movie-theme="true"] .detail .detail-hero .metadata strong {
+  color: var(--movie-text);
+}
+
+body[data-movie-theme="true"] .detail .detail-hero .score {
+  border-left-color: var(--movie-theme-control);
+}
+
+body[data-movie-theme="true"] .detail .detail-hero .detail-poster {
+  background-color: var(--movie-theme-surface);
+}
+
+body[data-movie-theme="true"] .detail .detail-hero .poster-fallback {
+  color: var(--movie-theme-muted);
+  background: var(--movie-theme-surface);
+}
+
+/* Единый палитровый focus для header, hero и нижних секций. */
+body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visible {
+  outline-color: var(--movie-theme-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--movie-theme-focus) 34%, transparent);
+}
+
+/* ---------- Тема превью-панели каталога ---------- */
+
+/*
+ * Маркер ставится только на открытую .film-preview, поэтому палитра не
+ * попадает в сетку каталога, header или соседние карточки.
+ */
+.film-preview[data-movie-theme="true"] {
+  --preview-theme-surface: color-mix(in srgb, var(--movie-surface) 32%, var(--movie-background));
+  --preview-theme-surface-strong: color-mix(in srgb, var(--movie-surface) 46%, var(--movie-background));
+  --preview-theme-muted: color-mix(in srgb, var(--movie-text) 82%, var(--movie-background));
+  --preview-theme-line: color-mix(in srgb, var(--movie-text) 28%, transparent);
+  --preview-theme-control: color-mix(in srgb, var(--movie-text) 48%, transparent);
+  --preview-theme-accent-text: color-mix(in srgb, var(--movie-accent) 42%, var(--movie-text));
+  --preview-theme-focus: color-mix(in srgb, var(--movie-text) 78%, var(--movie-accent));
+  color: var(--movie-text);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-inner {
+  border-color: var(--preview-theme-line);
+  border-top-color: var(--preview-theme-focus);
+  background: var(--preview-theme-surface);
+  color: var(--movie-text);
+  transition: background-color 0.44s var(--ease),
+              border-color 0.44s var(--ease),
+              color 0.44s var(--ease);
+}
+
+.film-preview[data-movie-theme="true"] :is(.film-preview-poster, .poster-fallback) {
+  background: var(--preview-theme-surface-strong);
+}
+
+.film-preview[data-movie-theme="true"] .poster-fallback {
+  color: var(--preview-theme-muted);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-copy h2 {
+  color: var(--movie-text);
+}
+
+.film-preview[data-movie-theme="true"] :is(.metadata, .description) {
+  color: var(--preview-theme-muted);
+}
+
+.film-preview[data-movie-theme="true"] :is(.metadata strong, .metadata b) {
+  color: var(--movie-text);
+}
+
+.film-preview[data-movie-theme="true"] .preview-score {
+  border-color: var(--preview-theme-line);
+  background: var(--preview-theme-surface-strong);
+  color: var(--preview-theme-accent-text);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-actions .button {
+  border-color: var(--preview-theme-control);
+  background: var(--preview-theme-surface);
+  color: var(--movie-text);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-actions .button.primary {
+  border-color: var(--preview-theme-focus);
+  background: color-mix(in srgb, var(--movie-accent) 28%, var(--movie-surface));
+  color: var(--movie-text);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-actions .button.subtle {
+  background: color-mix(in srgb, var(--movie-surface) 54%, var(--movie-background));
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-actions .button:is(:hover, :focus-visible) {
+  border-color: var(--preview-theme-focus);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-close {
+  border: 1px solid var(--preview-theme-control);
+  color: var(--movie-text);
+  background: var(--preview-theme-surface);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-close:is(:hover, :focus-visible) {
+  border-color: var(--preview-theme-focus);
+  background: color-mix(in srgb, var(--movie-accent) 18%, var(--preview-theme-surface));
+}
+
+.film-preview[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visible {
+  outline-color: var(--preview-theme-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--preview-theme-focus) 34%, transparent);
+}
+
+@keyframes movie-theme-in {
+  from {
+    background-color: var(--movie-surface);
+    border-color: transparent;
+    opacity: 0.72;
+  }
+}
+
+@keyframes movie-backdrop-in {
+  from {
+    opacity: 0;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes movie-overlay-in {
+  from { opacity: 0; }
+}
+
+@keyframes movie-page-backdrop-in {
+  from {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-movie-theme="true"],
+  body[data-movie-theme="true"]::after,
+  body[data-movie-theme="true"] .site-header,
+  body[data-movie-theme="true"] .mobile-nav,
+  body[data-movie-theme="true"] .detail .detail-hero,
+  body[data-movie-theme="true"] .detail .detail-hero::before,
+  body[data-movie-theme="true"] .detail .detail-hero::after,
+  .film-preview[data-movie-theme="true"],
+  .film-preview[data-movie-theme="true"] *,
+  .film-preview[data-movie-theme="true"] *::before,
+  .film-preview[data-movie-theme="true"] *::after {
+    animation: none;
+    transition: none;
+  }
+
+  body[data-movie-theme="true"]::after { transform: none; }
+}
+
 .section { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .section-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
 .section-header h2 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; font-weight: 490; }
