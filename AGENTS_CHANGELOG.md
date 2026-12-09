@@ -6,6 +6,13 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-09 — restore mobile collections header link
+
+- Restored the existing `#mobile-nav-collections` link after it was removed alongside the obsolete light-theme toggle.
+- Updated the stale header-navigation expectations to keep the mobile link and confirm the light-theme toggle is absent; added focused coverage in `tests/mobile-collections-header.test.js`.
+- Checks: focused navigation regression tests 4/4; `npm run coverage` passed; `npm run lint` passed; `git diff --check` passed.
+- Changed paths: `index.html`, `tests/header-navigation.test.js`, `tests/mobile-collections-header.test.js`, `AGENTS_CHANGELOG.md`.
+
 ## 2026-12-09 — developer / deepseek/deepseek-flash
 
 - Task ID: profile-banner-route-fix

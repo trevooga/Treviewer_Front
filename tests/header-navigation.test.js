@@ -183,18 +183,17 @@ async function waitForHashAndRender(hash, selector) {
     }
 }
 
-test("mobile header exposes a dedicated collections link immediately before the theme toggle", () => {
+test("mobile header exposes a dedicated collections link before the profile controls", () => {
     const link = getMobileCollectionsLink();
     const actions = document.querySelector(".header-actions");
-    const theme = document.querySelector("#theme-toggle");
+    const auth = document.querySelector("#auth-button");
 
     assert.ok(actions, "the header actions container must exist");
-    assert.ok(theme, "the theme toggle must exist");
+    assert.ok(auth, "the sign-in control must exist");
     assert.equal(link.parentElement, actions);
     assert.equal(link.tagName, "A");
     assert.equal(link.getAttribute("href"), "#/collections");
-    assert.equal(link.nextElementSibling, theme);
-    assert.equal(theme.previousElementSibling, link);
+    assert.equal(link.nextElementSibling, auth);
 
     const label = link.getAttribute("aria-label") || "";
     const title = link.getAttribute("title") || "";
@@ -207,19 +206,16 @@ test("mobile header exposes a dedicated collections link immediately before the 
     assert.match(title, /подбор/i, "the title must name the collections feature");
 
     const icon = link.querySelector("svg");
-    const themeIcon = theme.querySelector("svg");
 
     assert.ok(icon, "the mobile collections link needs an inline SVG icon");
-    assert.ok(themeIcon, "the theme toggle is expected to keep its inline SVG icon");
     assert.equal(icon.namespaceURI, "http://www.w3.org/2000/svg");
     assert.equal(icon.getAttribute("aria-hidden"), "true");
     assert.equal(icon.getAttribute("focusable"), "false");
     assert.ok(icon.querySelector("path, rect, polygon, circle, line, polyline"), "the icon must draw visible geometry");
-    assert.notEqual(icon.outerHTML, themeIcon.outerHTML, "the collections icon must differ from the theme icon");
     assert.equal(link.querySelector(".theme-half"), null);
 
     assert.equal(document.querySelectorAll("#notify-button").length, 1);
-    assert.equal(document.querySelectorAll("#theme-toggle").length, 1);
+    assert.equal(document.querySelectorAll("#theme-toggle").length, 0);
     assert.equal(document.querySelectorAll("#auth-button").length, 1);
     assert.equal(document.querySelectorAll("#settings-button").length, 1);
     assert.equal(actions.querySelectorAll("#notify-button").length, 1);
@@ -339,7 +335,7 @@ test("mobile collections control reuses the existing routes and shared active st
     assert.ok(catalogLink, "the normal mobile catalog link must remain");
     assert.equal(catalogLink.classList.contains("active"), true);
     assert.equal(catalogLink.getAttribute("aria-current"), "page");
-    assert.ok(document.querySelector("#theme-toggle"));
+    assert.equal(document.querySelector("#theme-toggle"), null);
     assert.ok(document.querySelector("#notify-button"));
     assert.ok(document.querySelector("#settings-button"));
     assert.ok(document.querySelector("#auth-button"));
