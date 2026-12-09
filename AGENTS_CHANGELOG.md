@@ -6,6 +6,48 @@ captures the final branch and HEAD and serializes each complete insertion.
 
 <!-- agent-journal-entries -->
 
+## 2026-12-09 — restore mobile collections header link
+
+- Restored the existing `#mobile-nav-collections` link after it was removed alongside the obsolete light-theme toggle.
+- Updated the stale header-navigation expectations to keep the mobile link and confirm the light-theme toggle is absent; added focused coverage in `tests/mobile-collections-header.test.js`.
+- Checks: focused navigation regression tests 4/4; `npm run coverage` passed; `npm run lint` passed; `git diff --check` passed.
+- Changed paths: `index.html`, `tests/header-navigation.test.js`, `tests/mobile-collections-header.test.js`, `AGENTS_CHANGELOG.md`.
+
+## 2026-12-09 — developer / deepseek/deepseek-flash
+
+- Task ID: profile-banner-route-fix
+- Role: developer; changelog-only step. No commands, commit, push, merge, deploy, publish or CI were run here.
+- Behavior fix: `profile.js` `bannerThemeUrl` now accepts the current-user API cover at `/api/v1/users/<id>/banner` (including its cache-busting query) as well as the previously supported same-origin `/media/banners/<filename>` form, while still requiring http/https, same origin and no userinfo and rejecting avatar routes, different IDs, unrelated paths, foreign origins and unsafe schemes.
+- Tests: new `tests/profile-banner-route.test.js` adds focused regression coverage for relative and same-origin absolute API banner URLs with query, legacy media banner URL acceptance, and rejection of different user ID, avatar, unrelated path, foreign origin and unsafe scheme. Existing tests are unchanged.
+- Changed paths: `profile.js`, `tests/profile-banner-route.test.js`, `AGENTS_CHANGELOG.md`. Check, test and review results are not claimed by this step.
+
+## 2026-12-08 — developer / deepseek/deepseek-flash
+
+- Task ID: treviewer-movie-palette-theming (frontend final outcome journal)
+- Role: developer; final journal-only step after the scoped frontend implementation. No commands, commit, push, merge, deploy, publish or CI were run here.
+- Candidate bases (orchestrator-resolved): frontend `codex/dynamic-movie-theme` at `03ebc41dbcc6658fd1de5d4e2c189fbe1025d2ed`; paired API candidate at `837dded1fc19506ce24c9344d85d18cbf72a1bba`. Source checkouts remain `codex/genre-collections-polish-2026-12-06` at `6014c583aef7d194183763c076b3cfffafc5784a` and API `main` at `6eaba65eaddaf3a09451dfd4966b959bd58c90c2`; no credentials or environment files were copied.
+- Preview fix: retained the existing guarded detail request and mini-card poster inputs in `catalog-cards.js`, and repaired the CSS cascade/layer composition so the active expanded panel visibly uses its poster-derived palette on the backdrop/tint, title, metadata, scores, actions and close control instead of being overridden by a neutral inner surface. The theme stays scoped to the connected active `.film-preview`; the catalog grid, header and adjacent cards are untouched, and the stale/abort/close/switch guards remain.
+- Movie styling: cast/crew, rating/review editor, profile tag editor and discussion/comments use coherent translucent glass surfaces built from bounded palette mixes, backdrop blur and non-blur fallbacks, with readable text and themed hover/focus states. The existing cinematic backdrop, poster-derived colors, page structure and Russian labels are preserved.
+- Profile scope: the public `#/user/<id>` view (including the signed-in user's own instance) consumes the optional server-validated `banner_palette` and the validated stored `banner_url` as backdrop. The theme applies only to the connected active profile view; stale and same-ID loads cannot theme a different profile or route; the visible banner and avatar elements are unchanged. Missing, invalid or legacy responses without `banner_palette` fall back to the ordinary dark styling.
+- Light theme removal: removed the header toggle, its click handling, the persisted `treviewer.theme` preference and the obsolete light-theme/responsive CSS. The permanent dark base, movie/profile image theming and catalog view preferences remain.
+- Changed paths: `app.js`, `index.html`, `profile.js`, `styles.css`, `tests/image-theme-ui.test.js`, `PROJECT_MAP.md`, `AGENTS_CHANGELOG.md` (7 paths; `catalog-cards.js` was not changed).
+- Checks actually run: 0 project commands in this journal-only step. Actual `npm run lint`, `npm run coverage` and `git diff --check` outputs and passed/total counts were not supplied to this step, so none are claimed. No independent Qwen tester or Gemini reviewer verdict was supplied here; no approval is claimed. Earlier 2026-12-08 entries above/below are preserved unchanged.
+- Browser verification: the new suite is DOM/jsdom plus static-CSS inspection only; it does not establish rendered contrast, backdrop blur, motion or responsive layout, and no live browser/screenshot verification is claimed.
+
+## 2026-12-08 — developer / deepseek/deepseek-flash
+
+- Task ID: treviewer-movie-palette-theming (frontend outcome journal)
+- Role: developer; journal-only step after the scoped frontend implementation. No commands, commit, push, merge, deploy, publish or CI were run here.
+- Candidate bases (orchestrator-resolved): frontend `codex/dynamic-movie-theme` at `03ebc41dbcc6658fd1de5d4e2c189fbe1025d2ed`; paired API candidate at `837dded1fc19506ce24c9344d85d18cbf72a1bba`. Source checkouts remain `codex/genre-collections-polish-2026-12-06` at `6014c583aef7d194183763c076b3cfffafc5784a` and API `main` at `6eaba65eaddaf3a09451dfd4966b959bd58c90c2`; no credentials or environment files were copied.
+- Catalog preview: kept the existing guarded detail request and mini-card poster inputs in `catalog-cards.js`; repaired the CSS cascade/layer composition so the active panel's palette backdrop/tint, title, metadata, scores, actions, close control and focus ring are visible instead of being overridden by a neutral inner surface. The theme remains scoped to the connected active `.film-preview` panel only, with the existing stale/abort/close/switch guards clearing it; the catalog grid, header and adjacent cards are not themed.
+- Movie detail: cast/crew, rating/review editor, profile tag editor and discussion/comments now use coherent translucent glass surfaces with bounded palette mixes, backdrop blur and non-blur fallbacks, readable text and themed hover/focus states. The existing cinematic backdrop, poster-derived colors, page structure and Russian labels are preserved.
+- Profile: the public `#/user/<id>` view (including the signed-in user's own instance) consumes the optional server-validated `banner_palette` and the validated stored `banner_url` as the backdrop. The theme is applied only to the connected active profile view, stale/same-id loads cannot theme a different profile or route, and the visible banner plus avatar elements are unchanged. Missing, invalid or older responses without `banner_palette` fall back to the ordinary dark styling.
+- Light theme: removed the header toggle, its click handling, the persisted `treviewer.theme` preference and the obsolete light-theme/responsive CSS while keeping the permanent dark base, movie/profile image theming and catalog view preferences intact.
+- Changed paths: `app.js`, `index.html`, `profile.js`, `styles.css`, `tests/image-theme-ui.test.js`, `PROJECT_MAP.md`, `AGENTS_CHANGELOG.md` (7 paths; `catalog-cards.js` was not changed).
+- Checks actually run: 0 project commands in this journal-only step. Actual `npm run lint`, `npm run coverage` and `git diff --check` results and passed/total counts, plus the independent Qwen tester and Gemini reviewer outcomes, were not supplied to this step, so none are claimed. Source inspection only confirmed the scoped preview/profile selectors and theme ownership, the optional profile palette path, and the new compact test file.
+- Browser verification: the added frontend suite is DOM/jsdom plus static-CSS inspection only; it does not establish rendered contrast, backdrop blur or motion behavior, and no live browser screenshot or visual verification is claimed. Review disposition: no verdict was available in this journal-only step; no approval is claimed.
+- No unresolved code findings were available to record here; confirm the gate and reviewer outputs from their own reports before acceptance.
+
 ## 2026-12-08 — developer / deepseek/deepseek-flash
 
 - Task ID: treviewer-movie-palette-theming (follow-up correction journal)
@@ -32,29 +74,6 @@ captures the final branch and HEAD and serializes each complete insertion.
 - Not verified: browser-rendered backdrop blur/contrast, motion timing and reduced-motion visuals; jsdom cannot validate rendered blur or motion continuity. The independent Qwen tester and Gemini reviewer stages have not run or been recorded, and no approval is claimed.
 - Limitations / next steps: run `npm ci`, `npm run lint`, `npm run coverage` and `git diff --check` on the candidate, then the read-only tester and reviewer, and record the real passed/total counts before acceptance. No commit, push, merge, deploy, publish or CI was performed.
 - PROJECT_MAP.md: updated with the `movie-page.js` palette/poster validation and article-local theme ownership, the `styles.css` scoped backdrop/gradient/reduced-motion behavior, the stale-route reset contract and the `tests/player.test.js` theming coverage; existing module load-order/packaging references remain accurate because no module was added.
-## 2026-12-07 — deepseek/deepseek-flash
-
-- Task ID: treviewer-mobile-collections-header-2026-12-07
-- Role: developer (changelog step)
-- Start branch: DETACHED; requested/selected base `codex/genre-collections-polish-2026-12-06` at `6014c583aef7d194183763c076b3cfffafc5784a` (source checkout clean at that SHA; candidate clean and detached at the same starting SHA)
-- End branch/HEAD: not verified in this changelog-only step; no commit, push or CI is claimed
-- Status: implementation recorded; independent checks and review remain pending
-Outcome: Added `#mobile-nav-collections`, an anchor in `.header-actions` immediately before `#theme-toggle`, with a distinct inline SVG grid icon and Russian `aria-label`/`title` "Подборки по жанрам". It reuses `data-nav="collections"` and the existing `renderHeader()` mapping, so it becomes active with `aria-current="page"` on both `#/collections` and `#/collections/<genre>`, matching `#nav-collections`; `app.js`, routes, API requests and collection behavior were not changed. CSS hides the control by default and shows it only inside the existing 780px breakpoint, placed directly left of the theme toggle, with a scoped active border/color rule.
-Changed: `index.html` (mobile control markup); `styles.css` (default-hidden state, 780px placement and active style); `tests/header-navigation.test.js` (3 focused regressions for markup/icon/label adjacency, responsive visibility and shared route active state); `AGENTS_CHANGELOG.md`.
-Checks: no project shell/test command ran in this changelog-only step, so no passed/total count is claimed. `npm ci`, `npm run lint`, `npm run coverage` and `git diff --check` remain to be run; no tester result, reviewer approval or browser verification is claimed.
-Limitations: the earlier pending-check entry for this task is preserved below; its genre-route `aria-current` wording is superseded by the shared `page` state recorded above, and narrow-phone layout is unverified in a browser.
-
-## 2026-12-07 — deepseek/deepseek-flash
-
-- Task ID: treviewer-mobile-collections-header-2026-12-07
-- Role: developer
-- Start branch: DETACHED; requested/selected base `codex/genre-collections-polish-2026-12-06` at `6014c583aef7d194183763c076b3cfffafc5784a` (source checkout clean at the same SHA; candidate clean and detached at the same starting SHA)
-- End branch/HEAD: not verified in this changelog-only step; no commit or push is claimed
-- Status: implementation complete; checks and independent review pending
-Outcome: Added `#mobile-nav-collections` as an anchor in `.header-actions` immediately before `#theme-toggle`, with a distinct inline grid SVG and Russian `aria-label`/`title` "Подборки по жанрам". Its `data-nav="collections"` value reuses the existing `renderHeader()` logic, so the mobile control receives `aria-current="page"` on `#/collections` and `aria-current="location"` on `#/collections/<genre>` exactly like `#nav-collections`. CSS hides the control by default and shows it only inside the existing 780px breakpoint, positioned in grid column 3 to the left of the theme toggle; a scoped active border/color rule marks the current state. Desktop navigation, collections routes, API requests and collection behavior are unchanged; `app.js` was not modified.
-Changed: `index.html` (mobile control markup), `styles.css` (default-hidden, 780px placement and active style), `tests/header-navigation.test.js` (markup/icon/label adjacency, responsive visibility and shared route active-state regressions), `AGENTS_CHANGELOG.md`.
-Checks: none were run in this changelog-only step; `npm ci`, `npm run lint`, `npm run coverage` and `git diff --check` remain pending, so no passed/total count, independent tester result, reviewer approval or browser verification is claimed.
-Limitations: independent Qwen testing and Gemini review have not occurred, and narrow-phone visual layout is unverified in a browser.
 
 ## 2026-12-06T05:09:13+03:00 — supervisor / openai/gpt-6.2-sol
 

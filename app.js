@@ -93,9 +93,6 @@ const toastRegion = $("#toast-region");
 const state = {
     user: cachedUser(),
 
-    theme:
-        localStorage.getItem("treviewer.theme") || "dark",
-
     catalogView:
         localStorage.getItem("treviewer.catalogView") === "list"
             ? "list"
@@ -915,32 +912,6 @@ function renderHeader() {
         });
 }
 
-function applyTheme(theme) {
-    state.theme =
-        theme === "light"
-            ? "light"
-            : "dark";
-
-    document.documentElement.dataset.theme =
-        state.theme;
-
-    localStorage.setItem(
-        "treviewer.theme",
-        state.theme
-    );
-
-    const toggle =
-        $("#theme-toggle");
-
-    if (toggle) {
-        const label = state.theme === "dark"
-            ? "Включить светлую тему"
-            : "Включить тёмную тему";
-        toggle.setAttribute("aria-label", label);
-        toggle.title = label;
-    }
-}
-
 // Маршруты с id: #/movie/258687, #/user/4, #/messages/4.
 const ID_ROUTES = [
     [/^#\/movie\/(\d+)(\/watch)?$/, "movie"],
@@ -1522,31 +1493,11 @@ function loadInitialPage() {
 }
 
 function boot() {
-    applyTheme(
-        state.theme
-    );
-
     $(".skip-link")?.addEventListener("click", (event) => {
         event.preventDefault();
         main.focus();
         main.scrollIntoView();
     });
-
-    const themeToggle =
-        $("#theme-toggle");
-
-    if (themeToggle) {
-        themeToggle.addEventListener(
-            "click",
-            () =>
-                applyTheme(
-                    state.theme ===
-                        "dark"
-                        ? "light"
-                        : "dark"
-                )
-        );
-    }
 
     $("#mobile-profile")?.addEventListener("click", (event) => {
         if (!isSignedIn()) {

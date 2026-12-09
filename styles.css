@@ -34,28 +34,6 @@
   font-weight: 350;
 }
 
-:root[data-theme="light"] {
-  color-scheme: light;
-  --bg: #f3f3f3;
-  --surface: #fafafa;
-  --surface-strong: #ffffff;
-  --text: #181818;
-  --muted: #565656;
-  --line: #cdcdcd;
-  --control-line: #858585;
-  --accent: #000000;
-  --accent-strong: #000000;
-  --accent-hover: #333333;
-  --accent-soft: #e7e7e7;
-  --on-accent: #ffffff;
-  --good: #383838;
-  --danger: #212121;
-  --on-danger: #ffffff;
-  --scrim: rgb(0 0 0 / .48);
-  --poster-bg: #e4e4e4;
-  --shadow: 0 16px 50px rgb(0 0 0 / .15);
-}
-
 * { box-sizing: border-box; }
 html { scroll-padding-block: calc(var(--header-height) + 1rem) 1rem; }
 body {
@@ -106,9 +84,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .desktop-nav a.active::after, .desktop-nav a:hover::after { transform: scaleX(1); }
 .header-actions { justify-self: end; display: flex; gap: .55rem; align-items: center; min-width: 0; }
 .line-icon, .icon-button svg, .mobile-nav svg { display: block; width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.theme-half { fill: currentColor; stroke: none; }
-#theme-toggle svg, .settings-button svg { transition: transform 0.54s var(--spring); }
-#theme-toggle:hover svg, #theme-toggle:focus-visible svg { transform: rotate(180deg); }
+.settings-button svg { transition: transform 0.54s var(--spring); }
 .settings-button:is(:hover, :focus-visible) svg { transform: rotate(40deg); }
 .settings-button[aria-current="page"] { border-color: var(--accent-strong); }
 .settings-button[hidden] { display: none; }
@@ -438,6 +414,10 @@ body[data-movie-theme="true"] {
   --movie-theme-control: color-mix(in srgb, var(--movie-text) 48%, transparent);
   --movie-theme-accent-text: color-mix(in srgb, var(--movie-accent) 42%, var(--movie-text));
   --movie-theme-focus: color-mix(in srgb, var(--movie-text) 78%, var(--movie-accent));
+  --movie-theme-glass: color-mix(in srgb, var(--movie-surface) 42%, transparent);
+  --movie-theme-glass-inset: color-mix(in srgb, var(--movie-surface) 24%, transparent);
+  --movie-theme-glass-line: color-mix(in srgb, var(--movie-text) 22%, transparent);
+  --movie-theme-glass-shadow: 0 18px 48px color-mix(in srgb, var(--movie-background) 58%, transparent);
   background-color: var(--movie-background);
   color: var(--movie-text);
   transition: background-color 0.52s var(--ease), color 0.52s var(--ease);
@@ -614,29 +594,141 @@ body[data-movie-theme="true"] main :is(
   border-color: var(--movie-theme-line);
 }
 
+/*
+ * Стеклянные панели нижних блоков фильма. Снаружи @supports остаётся
+ * плотная палитровая поверхность, поэтому без backdrop-filter и color-mix
+ * текст остаётся читаемым. Внутренние слои полупрозрачны и не прячут постер.
+ */
 body[data-movie-theme="true"] main :is(
+  .review-editor,
+  .tag-editor,
+  .section:has(> .people),
+  .section:has(> .mark-picker),
+  :where(#comments-section)
+) {
+  position: relative;
+  padding: clamp(1rem, 2.4vw, 1.5rem);
+  border: 1px solid var(--movie-theme-line);
+  border-radius: var(--radius);
+  background: var(--movie-surface);
+  color: var(--movie-text);
+  box-shadow: var(--shadow);
+  transition: background-color 0.32s var(--ease),
+              border-color 0.32s var(--ease),
+              box-shadow 0.32s var(--ease);
+}
+
+/* Обсуждение уже оформлено карточкой в базовых стилях: меняем только тему. */
+body[data-movie-theme="true"] main #comments-section {
+  background: var(--movie-surface);
+  border-color: var(--movie-theme-line);
+}
+
+body[data-movie-theme="true"] main :is(
+  .review-editor,
+  .tag-editor,
+  .section:has(> .people),
+  .section:has(> .mark-picker),
+  :where(#comments-section)
+) :where(
+  .panel,
   .person,
-  .review-card,
+  .comment,
+  .tag-preview,
   .style-chip,
   .recommend-toggle,
   .criteria-track,
-  .tag-preview
+  .mark-picker button,
+  .tag-row input,
+  .review-editor textarea,
+  .comment-form textarea
 ) {
-  background: var(--movie-theme-surface);
+  border-color: var(--movie-theme-line);
+  background: var(--movie-surface);
   color: var(--movie-text);
 }
 
-body[data-movie-theme="true"] main #comments-section {
-  background: var(--movie-theme-surface-strong);
+body[data-movie-theme="true"] main #comments-section .comment {
+  padding: .85rem 1rem;
+  border: 1px solid var(--movie-theme-line);
+  border-radius: var(--radius-sm);
+  background: var(--movie-surface);
 }
 
-body[data-movie-theme="true"] main :is(.comment, .tag-row input, .review-editor textarea, .comment-form textarea) {
-  background: var(--movie-theme-inset);
-  border-color: var(--movie-theme-line);
+body[data-movie-theme="true"] main :is(
+  .review-editor,
+  .tag-editor,
+  .section:has(> .people),
+  .section:has(> .mark-picker),
+  :where(#comments-section)
+) :is(.style-chip, .person):is(:hover, :focus-within) {
+  border-color: var(--movie-theme-focus);
 }
 
 body[data-movie-theme="true"] main :is(.person img, .person .person-photo) {
   background: var(--movie-theme-surface-strong);
+}
+
+@supports (background: color-mix(in srgb, #000 50%, transparent)) and ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body[data-movie-theme="true"] main :is(
+    .review-editor,
+    .tag-editor,
+    .section:has(> .people),
+    .section:has(> .mark-picker),
+    :where(#comments-section)
+  ) {
+    background: var(--movie-theme-glass);
+    -webkit-backdrop-filter: blur(18px) saturate(1.12);
+    backdrop-filter: blur(18px) saturate(1.12);
+    box-shadow: var(--movie-theme-glass-shadow);
+  }
+
+  body[data-movie-theme="true"] main #comments-section {
+    background: color-mix(in srgb, var(--movie-theme-surface-strong) 58%, transparent);
+  }
+
+  body[data-movie-theme="true"] main #comments-section .comment {
+    background: var(--movie-theme-glass-inset);
+    border-color: var(--movie-theme-glass-line);
+  }
+
+  body[data-movie-theme="true"] main :where(
+    .review-editor,
+    .tag-editor,
+    .section:has(> .people),
+    .section:has(> .mark-picker),
+    #comments-section
+  ) :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    select,
+    textarea
+  ) {
+    background-color: var(--movie-theme-glass-inset);
+    border-color: var(--movie-theme-glass-line);
+  }
+
+  body[data-movie-theme="true"] main :is(
+    .review-editor,
+    .tag-editor,
+    .section:has(> .people),
+    .section:has(> .mark-picker),
+    :where(#comments-section)
+  ) :where(
+    .panel,
+    .person,
+    .comment,
+    .tag-preview,
+    .style-chip,
+    .recommend-toggle,
+    .criteria-track,
+    .mark-picker button,
+    .tag-row input,
+    .review-editor textarea,
+    .comment-form textarea
+  ) {
+    background: var(--movie-theme-glass-inset);
+    border-color: var(--movie-theme-glass-line);
+  }
 }
 
 body[data-movie-theme="true"] main .comment-author {
@@ -645,6 +737,21 @@ body[data-movie-theme="true"] main .comment-author {
 
 body[data-movie-theme="true"] main .comment-replies {
   border-left-color: var(--movie-theme-line);
+}
+
+/* Формы и обсуждения подсвечивают клавиатурный фокус на стеклянной панели. */
+body[data-movie-theme="true"] main :is(
+  .review-editor,
+  .tag-editor,
+  .section:has(> .people),
+  .section:has(> .mark-picker),
+  :where(#comments-section)
+) :is(.panel, .recommend-toggle):focus-within {
+  border-color: var(--movie-theme-focus);
+}
+
+body[data-movie-theme="true"] main #comments-section .comment:focus-within {
+  border-color: var(--movie-theme-focus);
 }
 
 /* Оценки-маркеры, теги и отзывы сохраняют отдельные hover/selected состояния. */
@@ -665,9 +772,21 @@ body[data-movie-theme="true"] main .mark-picker button.active {
   box-shadow: inset 0 -2px 0 var(--movie-theme-focus);
 }
 
-body[data-movie-theme="true"] main .style-chip:has(input:checked) {
+/*
+ * Выбранный стиль тега должен перекрывать стеклянную поверхность секции:
+ * без явного палитрового селектора более специфичный glass-слой скрывал бы
+ * фон и рамку выбранного чипа.
+ */
+body[data-movie-theme="true"] main :is(
+  .review-editor,
+  .tag-editor,
+  .section:has(> .people),
+  .section:has(> .mark-picker),
+  :where(#comments-section)
+) .style-chip:has(input:checked) {
   border-color: var(--movie-theme-focus);
-  background: color-mix(in srgb, var(--movie-accent) 16%, var(--movie-surface));
+  background: color-mix(in srgb, var(--movie-accent) 20%, var(--movie-surface));
+  color: var(--movie-text);
   box-shadow: inset 0 0 0 1px var(--movie-theme-focus);
 }
 
@@ -841,28 +960,99 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
  * попадает в сетку каталога, header или соседние карточки.
  */
 .film-preview[data-movie-theme="true"] {
-  --preview-theme-surface: color-mix(in srgb, var(--movie-surface) 32%, var(--movie-background));
-  --preview-theme-surface-strong: color-mix(in srgb, var(--movie-surface) 46%, var(--movie-background));
-  --preview-theme-muted: color-mix(in srgb, var(--movie-text) 82%, var(--movie-background));
-  --preview-theme-line: color-mix(in srgb, var(--movie-text) 28%, transparent);
-  --preview-theme-control: color-mix(in srgb, var(--movie-text) 48%, transparent);
-  --preview-theme-accent-text: color-mix(in srgb, var(--movie-accent) 42%, var(--movie-text));
-  --preview-theme-focus: color-mix(in srgb, var(--movie-text) 78%, var(--movie-accent));
+  --preview-theme-surface: color-mix(in srgb, var(--movie-surface) 58%, var(--movie-background));
+  --preview-theme-surface-strong: color-mix(in srgb, var(--movie-surface) 76%, var(--movie-background));
+  --preview-theme-inset: color-mix(in srgb, var(--movie-surface) 34%, var(--movie-background));
+  --preview-theme-glass: color-mix(in srgb, var(--movie-surface) 52%, transparent);
+  --preview-theme-muted: color-mix(in srgb, var(--movie-text) 84%, var(--movie-background));
+  --preview-theme-line: color-mix(in srgb, var(--movie-text) 30%, transparent);
+  --preview-theme-control: color-mix(in srgb, var(--movie-text) 50%, transparent);
+  --preview-theme-accent-text: color-mix(in srgb, var(--movie-accent) 46%, var(--movie-text));
+  --preview-theme-focus: color-mix(in srgb, var(--movie-text) 80%, var(--movie-accent));
   color: var(--movie-text);
 }
 
+/*
+ * Без color-mix палитровые миксы не вычисляются. Подменяем их плотными
+ * значениями из уже проверенных цветов палитры, чтобы поверх постера
+ * оставались читаемый текст, кнопки и границы.
+ */
+@supports not (background: color-mix(in srgb, #000 50%, transparent)) {
+  .film-preview[data-movie-theme="true"] {
+    --preview-theme-surface: var(--movie-surface);
+    --preview-theme-surface-strong: var(--movie-surface);
+    --preview-theme-inset: var(--movie-surface);
+    --preview-theme-glass: var(--movie-surface);
+    --preview-theme-muted: var(--movie-text);
+    --preview-theme-line: rgb(127 127 127 / .45);
+    --preview-theme-control: rgb(127 127 127 / .7);
+    --preview-theme-accent-text: var(--movie-accent);
+    --preview-theme-focus: var(--movie-text);
+  }
+}
+
+/*
+ * Палитра панели: базовый цвет — проверенный цвет палитры, поэтому он
+ * остаётся валидным даже там, где color-mix недоступен. Постер мини-карточки
+ * лежит самым нижним слоем, а палитровые градиенты поверх него дают
+ * узнаваемый, но приглушённый фон под читаемым содержимым. Фон рисуется на
+ * самом элементе, а не на соседнем слое, поэтому он всегда позади текста,
+ * кнопок и закрытия и не перехватывает указатель. isolation удерживает
+ * постерный слой внутри активной панели и не даёт ему смешаться с сеткой.
+ */
 .film-preview[data-movie-theme="true"] .film-preview-inner {
+  position: relative;
+  isolation: isolate;
   border-color: var(--preview-theme-line);
   border-top-color: var(--preview-theme-focus);
-  background: var(--preview-theme-surface);
+  background-color: var(--movie-surface);
+  /* Фолбэк для браузеров без color-mix: постер и затемнение остаются видны. */
+  background-image:
+    linear-gradient(
+      180deg,
+      rgb(0 0 0 / .32) 0%,
+      rgb(0 0 0 / .52) 52%,
+      rgb(0 0 0 / .66) 100%
+    ),
+    var(--movie-poster);
+  /*
+   * Основная композиция: постер мини-карточки снизу, поверх него — мягкий
+   * палитровый тон с акцентным свечением. Прозрачность подобрана так, чтобы
+   * постер читался как фон, а не исчезал под плотной заливкой.
+   */
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--movie-background) 30%, transparent) 0%,
+      color-mix(in srgb, var(--movie-background) 50%, transparent) 52%,
+      color-mix(in srgb, var(--movie-background) 64%, transparent) 100%
+    ),
+    radial-gradient(
+      130% 140% at 8% 0%,
+      color-mix(in srgb, var(--movie-accent) 32%, transparent) 0%,
+      color-mix(in srgb, var(--movie-accent) 10%, transparent) 44%,
+      transparent 70%
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--movie-surface) 36%, transparent) 0%,
+      transparent 56%
+    ),
+    var(--movie-poster);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
   color: var(--movie-text);
+  box-shadow: inset 0 0 90px color-mix(in srgb, var(--movie-background) 42%, transparent);
   transition: background-color 0.44s var(--ease),
               border-color 0.44s var(--ease),
               color 0.44s var(--ease);
 }
 
 .film-preview[data-movie-theme="true"] :is(.film-preview-poster, .poster-fallback) {
+  border: 1px solid var(--preview-theme-line);
   background: var(--preview-theme-surface-strong);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--movie-background) 48%, transparent);
 }
 
 .film-preview[data-movie-theme="true"] .poster-fallback {
@@ -871,6 +1061,7 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
 
 .film-preview[data-movie-theme="true"] .film-preview-copy h2 {
   color: var(--movie-text);
+  text-shadow: 0 1px 18px color-mix(in srgb, var(--movie-background) 72%, transparent);
 }
 
 .film-preview[data-movie-theme="true"] :is(.metadata, .description) {
@@ -883,39 +1074,50 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
 
 .film-preview[data-movie-theme="true"] .preview-score {
   border-color: var(--preview-theme-line);
-  background: var(--preview-theme-surface-strong);
+  background: var(--preview-theme-glass);
   color: var(--preview-theme-accent-text);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 .film-preview[data-movie-theme="true"] .film-preview-actions .button {
   border-color: var(--preview-theme-control);
-  background: var(--preview-theme-surface);
+  background: var(--preview-theme-glass);
   color: var(--movie-text);
-}
-
-.film-preview[data-movie-theme="true"] .film-preview-actions .button.primary {
-  border-color: var(--preview-theme-focus);
-  background: color-mix(in srgb, var(--movie-accent) 28%, var(--movie-surface));
-  color: var(--movie-text);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 .film-preview[data-movie-theme="true"] .film-preview-actions .button.subtle {
-  background: color-mix(in srgb, var(--movie-surface) 54%, var(--movie-background));
+  background: var(--preview-theme-inset);
 }
 
 .film-preview[data-movie-theme="true"] .film-preview-actions .button:is(:hover, :focus-visible) {
   border-color: var(--preview-theme-focus);
+  background: color-mix(in srgb, var(--movie-accent) 16%, var(--preview-theme-surface-strong));
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-actions .button.primary {
+  border-color: var(--preview-theme-focus);
+  background: color-mix(in srgb, var(--movie-accent) 34%, var(--movie-surface));
+  color: var(--movie-text);
+}
+
+.film-preview[data-movie-theme="true"] .film-preview-actions .button.primary:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--movie-accent) 46%, var(--movie-surface));
 }
 
 .film-preview[data-movie-theme="true"] .film-preview-close {
   border: 1px solid var(--preview-theme-control);
   color: var(--movie-text);
-  background: var(--preview-theme-surface);
+  background: var(--preview-theme-glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 .film-preview[data-movie-theme="true"] .film-preview-close:is(:hover, :focus-visible) {
   border-color: var(--preview-theme-focus);
-  background: color-mix(in srgb, var(--movie-accent) 18%, var(--preview-theme-surface));
+  background: color-mix(in srgb, var(--movie-accent) 20%, var(--preview-theme-surface-strong));
 }
 
 .film-preview[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visible {
@@ -958,15 +1160,54 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
   body[data-movie-theme="true"] .detail .detail-hero,
   body[data-movie-theme="true"] .detail .detail-hero::before,
   body[data-movie-theme="true"] .detail .detail-hero::after,
+  body[data-movie-theme="true"] main :is(
+    .review-editor,
+    .tag-editor,
+    .section:has(> .people),
+    .section:has(> .mark-picker),
+    :where(#comments-section)
+  ),
+  body[data-movie-theme="true"] main :is(
+    .review-editor,
+    .tag-editor,
+    .section:has(> .people),
+    .section:has(> .mark-picker),
+    :where(#comments-section)
+  ) :is(
+    .person,
+    .comment,
+    .comment-thread,
+    .style-chip,
+    .mark-picker button,
+    .criteria-fill,
+    .swatch,
+    .review-card
+  ),
   .film-preview[data-movie-theme="true"],
   .film-preview[data-movie-theme="true"] *,
   .film-preview[data-movie-theme="true"] *::before,
-  .film-preview[data-movie-theme="true"] *::after {
+  .film-preview[data-movie-theme="true"] *::after,
+  .user-page[data-movie-theme="true"],
+  .user-page[data-movie-theme="true"]::before,
+  .user-page[data-movie-theme="true"] *,
+  .user-page[data-movie-theme="true"] *::before,
+  .user-page[data-movie-theme="true"] *::after {
     animation: none;
     transition: none;
   }
 
-  body[data-movie-theme="true"]::after { transform: none; }
+  body[data-movie-theme="true"] main :is(
+    .review-editor,
+    .tag-editor,
+    .section:has(> .people),
+    .section:has(> .mark-picker),
+    :where(#comments-section)
+  ) :is(.person, .mark-picker button, .swatch):is(:hover, .active) {
+    transform: none;
+  }
+
+  body[data-movie-theme="true"]::after,
+  .user-page[data-movie-theme="true"]::before { transform: none; }
 }
 
 .section { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
@@ -1093,11 +1334,10 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
   .site-header .brand { grid-area: 1 / 2; justify-self: center; font-size: clamp(1.43rem, 6vw, 1.9rem); }
   .brand > .tv-logo, .desktop-nav, #auth-button, .page-size-stepper { display: none; }
   .header-actions { display: contents; }
-  #notify-button, #settings-button, #theme-toggle, .mobile-collections-button { grid-row: 1; width: 32px; }
+  #notify-button, #settings-button, .mobile-collections-button { grid-row: 1; width: 32px; }
   #notify-button, #settings-button { grid-column: 1; justify-self: start; }
   #settings-button { margin-left: 32px; }
-  #theme-toggle { grid-column: 3; justify-self: end; }
-  .mobile-collections-button { display: grid; grid-column: 3; justify-self: end; margin-right: calc(32px + .25rem); }
+  .mobile-collections-button { display: grid; grid-column: 3; justify-self: end; }
   .catalog-heading { text-align: center; }
   .page-size-native { display: block; }
   main { padding-bottom: 2rem; }
@@ -1159,7 +1399,8 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
   .film-preview-copy h2 { font-size: clamp(1.05rem, 5vw, 1.6rem); margin-right: 2rem; }
   .film-preview-details .description { font-size: .85rem; -webkit-line-clamp: 4; }
   .film-preview-actions .button { padding-inline: .62rem; font-size: .82rem; }
-  .film-preview-close { background: var(--surface-strong); }
+  /* Только нейтральная панель: активная тема сама задаёт фон close-кнопки. */
+  .film-preview:not([data-movie-theme="true"]) .film-preview-close { background: var(--surface-strong); }
   .search-panel { gap: .45rem; }
   .catalog-controls { margin-left: auto; }
   .detail-copy h1 { font-size: clamp(1.5rem, 7vw, 2rem); }
@@ -1219,6 +1460,246 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
 .score-high { background: var(--score-high); }
 .score-mid { background: var(--score-mid); }
 .score-low { background: var(--score-low); }
+
+/* ---------- Тема баннера публичного профиля ---------- */
+
+/*
+ * Маркер ставится только на активный .user-page, поэтому backdrop и палитра
+ * не затрагивают общий header, каталог или другие маршруты. Переменные
+ * палитры приходят из проверенного banner_palette, а --movie-poster — из
+ * уже загруженной обложки. Базовые значения не зависят от color-mix.
+ */
+.user-page[data-movie-theme="true"] {
+  --profile-theme-surface: var(--movie-surface);
+  --profile-theme-surface-strong: var(--movie-surface);
+  --profile-theme-inset: var(--movie-surface);
+  --profile-theme-glass: var(--movie-surface);
+  --profile-theme-glass-inset: var(--movie-surface);
+  --profile-theme-muted: var(--movie-text);
+  --profile-theme-line: var(--movie-text);
+  --profile-theme-control: var(--movie-text);
+  --profile-theme-accent-text: var(--movie-accent);
+  --profile-theme-focus: var(--movie-text);
+  --profile-theme-shadow: var(--shadow);
+  position: relative;
+  isolation: isolate;
+  color: var(--movie-text);
+}
+
+@supports (background: color-mix(in srgb, #000 50%, transparent)) {
+  .user-page[data-movie-theme="true"] {
+    --profile-theme-surface: color-mix(in srgb, var(--movie-surface) 58%, var(--movie-background));
+    --profile-theme-surface-strong: color-mix(in srgb, var(--movie-surface) 76%, var(--movie-background));
+    --profile-theme-inset: color-mix(in srgb, var(--movie-surface) 34%, var(--movie-background));
+    --profile-theme-glass: color-mix(in srgb, var(--movie-surface) 42%, transparent);
+    --profile-theme-glass-inset: color-mix(in srgb, var(--movie-surface) 24%, transparent);
+    --profile-theme-muted: color-mix(in srgb, var(--movie-text) 82%, var(--movie-background));
+    --profile-theme-line: color-mix(in srgb, var(--movie-text) 24%, transparent);
+    --profile-theme-control: color-mix(in srgb, var(--movie-text) 48%, transparent);
+    --profile-theme-accent-text: color-mix(in srgb, var(--movie-accent) 42%, var(--movie-text));
+    --profile-theme-focus: color-mix(in srgb, var(--movie-text) 78%, var(--movie-accent));
+    --profile-theme-shadow: 0 18px 48px color-mix(in srgb, var(--movie-background) 58%, transparent);
+  }
+}
+
+/*
+ * Тонированный backdrop обложки живёт за содержимым профиля и не перекрывает
+ * саму обложку, аватар или действия. Абсолютный слой ограничен активным
+ * .user-page и отключается при уходе с маршрута вместе с элементом.
+ */
+.user-page[data-movie-theme="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--movie-background);
+  background-image:
+    linear-gradient(180deg, rgb(0 0 0 / .52), rgb(0 0 0 / .8)),
+    var(--movie-poster);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  filter: blur(42px) saturate(1.12);
+  opacity: .55;
+  transform: scale(1.08);
+  animation: movie-page-backdrop-in 0.8s var(--ease) backwards;
+  transition: opacity 0.6s var(--ease), filter 0.6s var(--ease);
+}
+
+@supports (background: color-mix(in srgb, #000 50%, transparent)) {
+  .user-page[data-movie-theme="true"]::before {
+    background-image:
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--movie-background) 40%, transparent) 0%,
+        color-mix(in srgb, var(--movie-background) 66%, transparent) 48%,
+        color-mix(in srgb, var(--movie-background) 80%, transparent) 100%
+      ),
+      radial-gradient(
+        120% 90% at 50% 0%,
+        color-mix(in srgb, var(--movie-accent) 16%, transparent) 0%,
+        transparent 62%
+      ),
+      var(--movie-poster);
+  }
+}
+
+/*
+ * Обложка, аватар и шапка остаются над тонированным backdrop: слой темы
+ * рисуется только позади содержимого активного профиля.
+ */
+.user-page[data-movie-theme="true"] :is(.profile-banner, .profile-head) {
+  position: relative;
+  z-index: 0;
+}
+
+/* Обложка остаётся видимой: меняются только рамка и подложка под изображением. */
+.user-page[data-movie-theme="true"] .profile-banner {
+  border-color: var(--profile-theme-line);
+  background: var(--profile-theme-surface-strong);
+  box-shadow: var(--profile-theme-shadow);
+}
+
+.user-page[data-movie-theme="true"] .profile-head .avatar-xl {
+  border-color: var(--movie-background);
+  background: var(--profile-theme-surface-strong);
+  color: var(--movie-text);
+}
+
+.user-page[data-movie-theme="true"] .profile-identity h1 {
+  color: var(--movie-text);
+}
+
+.user-page[data-movie-theme="true"] .profile-identity .muted {
+  color: var(--profile-theme-muted);
+}
+
+/* Кнопки профиля используют палитровые поверхности и тот же focus-контур. */
+.user-page[data-movie-theme="true"] :is(.button, .profile-button, .icon-button, .text-button):not(.danger) {
+  border-color: var(--profile-theme-control);
+  color: var(--movie-text);
+  background: var(--profile-theme-surface);
+}
+
+.user-page[data-movie-theme="true"] :is(.text-button, .icon-button) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.user-page[data-movie-theme="true"] :is(.button, .profile-button, .icon-button):not(.danger):is(:hover, :focus-visible) {
+  border-color: var(--profile-theme-focus);
+}
+
+.user-page[data-movie-theme="true"] .button.primary {
+  border-color: var(--profile-theme-focus);
+  background: var(--profile-theme-surface-strong);
+  color: var(--movie-text);
+}
+
+@supports (background: color-mix(in srgb, #000 50%, transparent)) {
+  .user-page[data-movie-theme="true"] .button.primary {
+    background: color-mix(in srgb, var(--movie-accent) 26%, var(--movie-surface));
+  }
+
+  .user-page[data-movie-theme="true"] .button.primary:hover {
+    background: color-mix(in srgb, var(--movie-accent) 38%, var(--movie-surface));
+  }
+}
+
+/* Секции и карточки профиля: плотный fallback, glass — только при поддержке. */
+.user-page[data-movie-theme="true"] .profile-section {
+  margin-top: 2rem;
+  padding: clamp(1rem, 2.4vw, 1.5rem);
+  border: 1px solid var(--profile-theme-line);
+  border-radius: var(--radius);
+  background: var(--profile-theme-surface);
+  color: var(--movie-text);
+  box-shadow: var(--profile-theme-shadow);
+  transition: background-color 0.32s var(--ease),
+              border-color 0.32s var(--ease),
+              box-shadow 0.32s var(--ease);
+}
+
+.user-page[data-movie-theme="true"] :is(.review-card, .empty, .profile-friends-panel) {
+  border-color: var(--profile-theme-line);
+  background: var(--profile-theme-surface-strong);
+  color: var(--movie-text);
+}
+
+.user-page[data-movie-theme="true"] .review-card:hover {
+  border-color: var(--profile-theme-focus);
+}
+
+.user-page[data-movie-theme="true"] .review-title {
+  color: var(--movie-text);
+}
+
+.user-page[data-movie-theme="true"] .review-title:hover {
+  color: var(--profile-theme-accent-text);
+}
+
+.user-page[data-movie-theme="true"] .review-poster {
+  background: var(--profile-theme-surface-strong);
+}
+
+.user-page[data-movie-theme="true"] :is(.criteria-label, .criteria-value, .review-body .muted, .action-hint, .empty) {
+  color: var(--profile-theme-muted);
+}
+
+.user-page[data-movie-theme="true"] .review-text {
+  color: var(--movie-text);
+}
+
+.user-page[data-movie-theme="true"] .criteria-track {
+  background: var(--profile-theme-inset);
+}
+
+.user-page[data-movie-theme="true"] .criteria-fill {
+  background: var(--profile-theme-focus);
+}
+
+/* Карточки полки остаются карточками каталога, но получают палитру профиля. */
+.user-page[data-movie-theme="true"] .movie-card {
+  border-bottom-color: var(--profile-theme-line);
+  color: var(--movie-text);
+}
+
+.user-page[data-movie-theme="true"] .movie-card:is(:hover, :focus-visible) {
+  border-color: var(--profile-theme-focus);
+}
+
+.user-page[data-movie-theme="true"] :is(.card-meta, .card-arrow) {
+  color: var(--profile-theme-muted);
+}
+
+.user-page[data-movie-theme="true"] .movie-card:is(:hover, :focus-visible) .card-arrow {
+  color: var(--profile-theme-accent-text);
+}
+
+.user-page[data-movie-theme="true"] .poster-wrap {
+  background: var(--profile-theme-surface-strong);
+}
+
+.user-page[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visible {
+  outline-color: var(--profile-theme-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--profile-theme-focus) 34%, transparent);
+}
+
+@supports (background: color-mix(in srgb, #000 50%, transparent)) and ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .user-page[data-movie-theme="true"] .profile-section {
+    background: var(--profile-theme-glass);
+    -webkit-backdrop-filter: blur(18px) saturate(1.12);
+    backdrop-filter: blur(18px) saturate(1.12);
+    box-shadow: var(--profile-theme-shadow);
+  }
+
+  .user-page[data-movie-theme="true"] :is(.review-card, .empty, .profile-friends-panel) {
+    background: var(--profile-theme-glass-inset);
+    border-color: var(--profile-theme-line);
+  }
+}
 
 /* ---------- Теги ---------- */
 
@@ -1822,8 +2303,6 @@ body[data-movie-theme="true"] :is(a, button, input, select, textarea):focus-visi
 @media (max-width: 480px) {
   .search-wrap > svg { display: none; }
   .search-panel input { padding-left: .85rem; }
-}
-@media (max-width: 360px) {
 }
 .own-profile-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: clamp(.5rem, 3vw, 2rem); }
 .own-profile-actions { padding-bottom: .5rem; }

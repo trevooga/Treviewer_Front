@@ -16,7 +16,7 @@ UI language is Russian; code comments are mostly Russian. All user-facing string
 | Runtime deps | none (browser APIs only) |
 | Test/CI dep | `jsdom` (devDependency) |
 | Node required | >= 22 |
-| Styling | plain CSS, custom properties, dark/light theme |
+| Styling | plain CSS, custom properties, permanent dark base with validated movie/profile image theming |
 | Routing | hash-based (`#/`, `#/movie/<id>`, `#/collections`, …) |
 | State | module-local `state` in `app.js`, feature-local state (e.g. modal trigger/background), and a small `localStorage` cache |
 | Build step | none; Docker image is plain nginx serving static files |
@@ -181,7 +181,7 @@ Never put secrets here. Validated/clamped by `validateConfig` (`app.js:15`).
 
 Change here when: pointing the frontend at another API, page size, trusted player domain, or filter lists.
 
-### `app.js` (1,610 lines) — core application
+### `app.js` (1,698 lines) — core application
 Use the line index below. Wrapped in an IIFE with `"use strict"`.
 The auth-modal form itself has moved to `auth.js`; `app.js` keeps only the
 `openAuthModal(mode)` adapter and the core wiring. The movie comments UI has
@@ -236,7 +236,7 @@ region/functions, the route/auth entry points (`openAuthModal`,
 | DOM builders | 292–483 | `node` (292), `button` (389), `clear` (409), `setMain` (421), `showToast` (445) |
 | API client | 474–641 | `ApiError` (474), `api` (485: timeout, abort linking, CSRF header, JSON, credentials) |
 | Session lifecycle | 643–733 | `readApiError` (641), `setSession` (652), `signOut` (670), `restoreSession` (694), `requireAuth` (720) |
-| Header & theme | 292–410, 858–940 | shared movie-theme primitives `buildMovieTheme`/`createMovieTheme`/`applyMovieTheme`/`clearMovieTheme` (292–410), `renderHeader` (858), `applyTheme` (918) |
+| Header & shared theme primitives | 289–410, 855–913 | shared movie-theme primitives `buildMovieTheme`/`createMovieTheme`/`applyMovieTheme`/`clearMovieTheme` (289–410), `renderHeader` (855) for auth/settings/nav state only; the header has no theme switch |
 | Routing | 822–953 | `ID_ROUTES` (822), `STATIC_ROUTES` (828), `currentRoute` (835: delegates collection routes to `ext.genreCollections.matchRoute`), `ROUTE_TITLES` (860), `titleForRoute` (869: delegates collection titles), `navigate` (877: dispatches collection routes through the adapters and calls the `renderCatalog` adapter) |
 | SVG/logo helpers | 953–997 | `SVG_NS` (953), `svgNode` (955), `lineIcon` (967), `createLogo` (978), `reducedMotion` (982), `focusCatalogHeading` (986) |
 | Catalog-controls adapters | 999–1013 | Thin delegates to `ext.catalogControls`: `createCatalogSearch` (1001), `createFilters` (1005), `resetFilters` (1009); implementation lives in `catalog-controls.js` |
@@ -1107,9 +1107,10 @@ fallback-mark choice.
 fallback, Russian error text, retry control, stale-response rejection, DOM order,
 watch focus/scroll, and post-render social refresh are unchanged. Palette colors
 and the poster URL are re-validated before any CSS is written; only the fixed
-known `--movie-*` properties are set, and no theme is applied to catalog,
-collections, profile, preview panels or other routes. Missing, partial, malformed
-or CSS-like palettes and missing/invalid posters produce a neutral root. The
+known `--movie-*` properties are set, and the movie route theme is not applied
+to catalog, collections, the profile route (which owns its separate banner
+theme), preview panels or other routes. Missing, partial, malformed or CSS-like
+palettes and missing/invalid posters produce a neutral root. The
 fixed poster backdrop remains visible below the hero while scrolling. Navigation
 calls `reset()` before dispatch, and each `render`/retry starts with it, so
 loading, error, route changes and late responses cannot retain stale values;
@@ -1138,7 +1139,9 @@ change, loading, retry and error; late successes/failures and same-id revisits
 cannot apply or clear the active theme; and static CSS assertions cover readable
 text/controls/focus, the fixed blurred backdrop, lower-section borders and
 `prefers-reduced-motion`. `tests/catalog-theme.test.js` owns the separate
-preview-panel theme regressions. Shared packaging assertions live in
+preview-panel theme regressions, and `tests/image-theme-ui.test.js` covers the
+movie glass sections, public-profile banner theme and theme-switch removal.
+Shared packaging assertions live in
 `tests/feature-packaging.test.js`
 (exact feature-script sequence and exactly-once lint/coverage/Docker/release
 registration), and `tests/account.test.js` includes `moviePage` in the shared
@@ -1247,7 +1250,7 @@ with sender/recipient in AAD. Vault key encrypts local notifications.
 | `encryptMessage` / `decryptMessage` | 162/174 | AES-GCM message sealing |
 | `generateVaultKey` / `sealJSON` / `openJSON` | 189/193/200 | local notification vault |
 
-### `profile.js` (750 lines) — profiles, reviews, tags, settings
+### `profile.js` (842 lines) — profiles, reviews, tags, settings
 Feature module (`name: "profile"`), registered via `TREVIEWER_FEATURES`.
 Receives `core` helpers; keeps a cached `me` refreshed on `session`/`login`.
 
@@ -1256,7 +1259,7 @@ Receives `core` helpers; keeps a cached `me` refreshed on `session`/`login`.
 | Constants | 8–38 | 7 review criteria, tag styles/swatches, avatar/banner sizes, visibility policies |
 | Feature setup / `me` cache | 41–64 | `feature`, `loadMe`, `ensureMe` |
 | Shared render helpers | 71–184 | `overallOf`, `renderTag`, `avatarElement`, `shelfCard`, `reviewCard`, `reviewCards`, `section` |
-| Public profile | 188–307 | `renderUser`, `buildUserPage`, `profileActions` (`#/user/<id>`), mobile Friends disclosure and profile settings |
+| Public profile | 188–307 | `renderUser`, `buildUserPage`, `profileActions` (`#/user/<id>`), mobile Friends disclosure and profile settings; the module-local `activeUserView` plus `bannerThemeUrl`/`applyProfileTheme` own the optional banner theme |
 | Review on movie page | 311–438 | `createReviewSection`, `reviewForm` (7 sliders + recommend + text) |
 | Tags on movie page | 442–550 | `createTagSection`, `tagForm` (color/styles preview) |
 | Favorite movie | 554–582 | `createFavoriteMovieButton` |
@@ -1267,6 +1270,26 @@ Change here when: profile page, avatar/banner upload, review form/scoring, tags,
 The first review in API order is displayed for each canonical film ID. Its link
 carries the saved ID so the review editor can load and edit that record. Friends
 on the mobile profile use the same list renderer as the account's Friends tab.
+
+**Public profile banner theming (`#/user/<id>`):** `renderUser` records the fresh
+`.user-page` in the module-local `activeUserView`, installs it immediately and
+then loads the profile, reviews, tags and related movies. After composition,
+`applyProfileTheme(view, id, profile)` applies a theme only when
+`isActiveUserView` still matches the same view/id/connected page,
+`isCurrentUserRoute(id)` still points at that public profile, and the response id
+equals the requested id. `bannerThemeUrl` accepts only the profile's stored
+`banner_url` resolved through `mediaUrl` on the configured API origin and matching
+a banner path; avatars and arbitrary URLs are refused. The palette comes from the
+optional server-validated `banner_palette`; `createMovieTheme` requires all four
+strict `#RRGGBB` colors plus that banner, and `applyMovieTheme` writes only the
+known `--movie-*` variables and `data-movie-theme="true"` on the active
+`.user-page`. A missing/invalid palette or banner or a failed profile request
+clears the page theme, leaving the ordinary dark profile; a stale response
+cannot apply it, and leaving the route removes the scoped page. The visible
+`.profile-banner` image and avatar are untouched;
+the account settings shell (`#/profile`) and unrelated routes are not themed.
+Older or banner-less profile responses may omit `banner_palette`, which keeps
+existing fields and response compatibility intact.
 
 ### `messenger.js` (1439 lines) — E2E messaging, notifications, sharing
 Feature module (`name: "messenger"`). Server stores ciphertext only; keys and
@@ -1294,15 +1317,20 @@ Stream is closed when the tab is hidden/offline; polling fallback is 60 s.
 Any reverse proxy must disable buffering for this endpoint.
 
 ### `styles.css` — all styling
-Single stylesheet. Two value blocks: dark tokens on `:root`, light overrides on
-`:root[data-theme="light"]`. Theme is toggled by `applyTheme` in `app.js`.
+Single stylesheet with one permanent dark token block on `:root`; `index.html`
+keeps only the static `html[data-theme="dark"]` marker. There is no alternate
+light token block, header toggle, click handling or persisted `treviewer.theme`
+preference; movie and public-profile image theming only writes the fixed
+`--movie-*` variables on the active scoped element.
 
 | Section | Line |
 | --- | --- |
 | Design tokens / base / header | 1–151 |
 | Brand mark, background animation, startup screen | 152–391 |
 | Movie/detail page | 392–420 |
-| Movie theming (shared route root, fixed backdrop, sticky header/nav, hero, lower sections; isolated `.film-preview` panel; keyframes/reduced motion) | 421–968 |
+| Movie route theming (shared `body[data-movie-theme]` root, fixed backdrop, sticky header/nav, hero, glass lower sections; reduced motion) | 397–926 |
+| Catalog preview theming (`.film-preview[data-movie-theme]` panel backdrop/tint, metadata, scores, actions, close and focus only) | 927–1140 |
+| Public profile banner theming (`.user-page[data-movie-theme]` banner backdrop, glass sections/cards, controls/focus, dark fallback) | 1366–1596 |
 | Account | 446–473 |
 | Modals & toasts | 474–524 |
 | Mobile layout | 525–590 |
@@ -1320,22 +1348,37 @@ Single stylesheet. Two value blocks: dark tokens on `:root`, light overrides on
 | Genre collections (wrapping labels, tiles, accents, ambient background, fixed 25-card pager) | 863–1246 |
 | Performance (content-visibility etc.) | 1187–1231 |
 
-Movie theming has two scopes, both driven by the same validated inline
+Image theming has three scopes, all driven by the same validated inline
 `--movie-background`/`--movie-surface`/`--movie-accent`/`--movie-text`/
 `--movie-poster` values and fixed known properties. The movie route scope is
 `body[data-movie-theme="true"]`: it recolors the shared page background, sticky
 header/navigation, controls, borders and focus, renders a fixed blurred poster
 backdrop (`body::after`) that stays visible below the hero while scrolling, and
-styles the hero (`::before` poster blur plus `::after` gradient overlay) and
-lower sections (player, ratings, metadata, people, tags, comments). The catalog
-preview scope is `.film-preview[data-movie-theme="true"]`: the palette affects
-only the active expanded panel and its actions/close/focus, never the grid,
-header or sibling cards. Both derive muted/line/control colors and readable
-text/button/focus states for light and dark palettes; a
-`prefers-reduced-motion: reduce` block disables their transitions/animations.
-These rules do not change global tokens. `tests/player.test.js` owns the
-route/CSS assertions and `tests/catalog-theme.test.js` owns the preview-panel
-theme regressions.
+styles the hero (`::before` poster blur plus `::after` gradient overlay) plus
+lower sections (player, ratings, metadata, people, tags, review/rating editor,
+tag editor and discussion/comments). Cast/crew, rating/review, tag and
+discussion panels use a dense palette fallback and, only under
+`@supports(color-mix + backdrop-filter)`, translucent glass surfaces with
+`backdrop-filter: blur(...)` so the poster-derived backdrop shows through.
+The catalog preview scope is `.film-preview[data-movie-theme="true"]`: the
+palette and mini-card poster affect only the active expanded panel's inner
+backdrop/tint, title, metadata, scores, actions, close control and focus, never
+the grid, header or sibling cards.
+
+The public profile scope is `.user-page[data-movie-theme="true"]`, applied by
+`profile.js` only to the active connected `#/user/<id>` page from the validated
+`banner_palette` and stored banner URL. Its `::before` layer renders the blurred
+banner backdrop; `.profile-banner`, the avatar and labels stay visible, while
+profile sections/cards reuse the same dense fallback plus translucent glass
+tokens. The account settings shell and unrelated routes are not themed. All
+three scopes derive muted/line/control colors and readable text/button/focus
+states from the palette; a `prefers-reduced-motion: reduce` block disables their
+transitions/animations. These rules do not change the permanent dark `:root`
+tokens or catalog view preferences. `tests/player.test.js` owns the movie
+route/CSS assertions, `tests/catalog-theme.test.js` owns the preview-panel
+regressions, and `tests/image-theme-ui.test.js` covers the preview panel, movie
+glass sections, profile banner ownership/reset and removal of the header theme
+switch.
 
 Change here when: any visual/layout/responsive behavior. Prefer editing existing
 custom properties instead of hard-coding colors.
@@ -1363,6 +1406,7 @@ Brand mark + favicon used via CSS `mask` and `link rel="icon"`.
 - `api.test.js` — API client, CSRF/cookie headers, error mapping, stale session restore.
 - `catalog.test.js` — grid/list toggle, filters, 100-per-page, preview/Escape; the `catalogControls` contract and search/filter behavior: registration, sanitization/max-length/space preservation, debounce scheduling, immediate submit, page reset, search delegation and heading focus; every filter group/option/label, numeric boundaries, chip add/remove/duplicate/20-item cap, apply, and full reset retaining page size. Also the `catalogPage` composition contract: single registration and route delegation through the app adapter with injected form adapters, exact Russian DOM before health/search, loading skeletons and awaited search/`skipHealth`, cleanup order, page-size select/stepper values/boundaries/status/page reset/search delegation without new persistence, and both grid/list transitions with class/state/preview positioning/localStorage/`aria-pressed`. Also the `catalogSearch` execution contract: registration and app adapters; search parameter/query generation and order, URL encoding, `auth:false`, filter validation/error paths; cache hit/miss/key/invalid-data/invalidation and debounce cancellation; abort/stale/route-transition guards; results DOM/order/count and preview integration through injected adapters; page fetch behavior and pagination boundaries/reset/delegation. Plus the genre-collections contract/routes: index/detail aliases, encoded and malformed genres, unknown/invalid genre handling, titles/navigation, exact `GET /api/v1/movies/collections?genre=` with `auth:false` and an abort signal, loading/empty/error/retry, provider order/100-film cap, generic long-label wrapping (`.genre-card-title` DOM/class plus the relevant CSS), smooth hover/focus exit without restarting and reduced-motion suppression, fixed 25-card client-side pages across fewer-than-25/exactly-25/more-than-25 records with a shorter final page, previous/next navigation and disabled boundaries, page reset when changing genre, no refetch during page navigation, no user-selectable page size, no client cache/fresh refetch, late success/failure and route-switch abort guards, and movie-card navigation. Shared script loading and packaging assertions live in `tests/feature-packaging.test.js` to keep this behavior suite focused.
 - `catalog-theme.test.js` — compact standalone preview-theme regressions using the existing harness: the expanded preview takes the palette from its existing detail response and the poster from its mini-card without a duplicate request; application is atomic and isolated to the active panel (header, grid and sibling cards stay neutral); closing/aborting clears immediately; switching previews clears the outgoing panel; missing/malformed palette or poster and detail failure keep it neutral; and late success/failure from an older preview cannot apply or clear the newer panel, including same-card reopen.
+- `image-theme-ui.test.js` — compact DOM/static-CSS regressions for the expanded catalog preview (detail palette plus mini-card poster, panel-only scope, close/switch reset), movie glass sections and reduced-motion selectors, public-profile banner palette/backdrop ownership plus missing/malformed palette and stale/same-id reset behavior, and absence of the header theme toggle/CSS/persistence while catalog view storage remains. These checks inspect selectors and written values only; they do not assert rendered contrast, blur or motion.
 - `player.test.js` — player feature registration and the `render` contract through both `ext.player` and the `app.createPlayerSection` adapter; automatic movie-page placement under the detail hero; exact `GET /api/v1/movies/:id/player` path with `auth:false` and no logout on 401; trusted origin acceptance plus malformed/non-HTTP(S)/untrusted rejection; all iframe security attributes and cleaned title; loading/failure classes and invalid-ID behavior; the Russian load fallback; and static packaging checks for `index.html`, `tests/setup.js`, lint/coverage, Docker `COPY`, and the release archive. It also covers the `movieDetail` feature registration/adapter delegation, hero title/alternative/metadata/ratings/description/poster bounds and favorite/share/profile integration, people ordering/18-person cap/safe photos/fallbacks/empty state, fallback mark picker state/labels/signed-in and guest notes/callbacks, movie route composition and watch focus, and `movie-detail.js` loading/packaging exactly once before `social-state.js` and `app.js`. It now also covers the `moviePage` feature registration and thin `app.renderMovie` delegation; loading and exact movie/comments requests with `auth:false`; optional comments failure; stale route responses; successful DOM composition order and the review-versus-mark/tag fallback; watch focus/scroll; signed-in social refresh; movie failure/retry; and unchanged route behavior. It is also the regression owner for route theming: a valid four-color palette and validated poster are applied to the shared `body` root, not the article, and inherited by the sticky header/navigation, backdrop, hero and lower sections; malformed/partial/CSS-like palettes and missing/invalid posters keep the root neutral; theme markers/vars are cleared synchronously on navigation, movie change, loading, retry and error; late successes/failures and same-id revisits cannot apply or clear the active theme; and static CSS assertions cover the shared root, fixed poster backdrop, lower-section borders, controls/focus and reduced-motion. The separate preview-panel regressions live in `tests/catalog-theme.test.js`. `tests/feature-packaging.test.js` owns the shared exact-once script-order, lint/coverage, Docker and release checks for `movie-page.js`.
 - `social-state.test.js` — 12 focused tests for the `socialState` feature: exactly-once registration and all four app-adapter delegations; signed-out no-op refresh and signed-in valid/invalid favorite/mark records with exact `?page=1&limit=50` requests; 401 warning suppression versus other refresh failure logging; favorite PUT/DELETE, state/control/toast updates, API failure and invalid-id/guest auth prompt; mark validation, exact `{ mark }` PUT body, picker/note/toast success and failure, guest/invalid marks; and movie-route refresh updating `#mark-note`/`#mark-picker` without changing the hash or route.
 - `modal-ui.test.js` — 13 focused `modalUI` tests: exactly-once registration and the five app-adapter delegations; header/role/ARIA/wide composition and the close button; initial-focus priority and fallbacks; background inerting/exclusion/preserved inertness; replacing an open modal without recapturing state; connected/disconnected trigger focus restoration; interior/backdrop click and idempotent close; Escape closing only an open modal; confirm success/error/API formatting/retry and non-API fallback; and real auth/profile caller behavior. Shared script order and exactly-once package wiring checks live in `tests/feature-packaging.test.js`.
@@ -1421,7 +1465,7 @@ Agent tooling/instructions only. **Not part of the shipped app**; ignore when ed
 | `#/collection/<genre>`, `#/collections?genre=<genre>` | collection | same; aliases and encoding handled by `ext.genreCollections.matchRoute` (`genre-collections.js:128`) | public |
 | `#/movie/<id>` | `movie` | `renderMovie` adapter (`app.js:1343`) → `ext.moviePage.render` (`movie-page.js:106`) composes `ext.movieDetail`, `ext.player`, `ext.profile`, and `ext.comments` callbacks and applies the validated palette/poster theme to the shared page root | public |
 | `#/movie/<id>/watch` | `movie` (+`watch`) | `ext.moviePage.render`, scrolls/focuses the player section | public |
-| `#/user/<id>` | `user` | `ext.profile.renderUser` (`profile.js:188`) | public |
+| `#/user/<id>` | `user` | `ext.profile.renderUser` (`profile.js:261`) renders the active public profile and applies its validated banner palette/backdrop only while that view and route are current | public |
 | `#/profile` | `profile` | `renderAccount` adapter (`app.js:1326`) → `ext.accountShell.render` → profile tab | required |
 | `#/favorites` | `favorites` | `renderAccount` adapter → `ext.accountShell.render` → favorites list | required |
 | `#/friends` | `friends` | `renderAccount` adapter → `ext.accountShell.render` → friends list | required |
@@ -1436,18 +1480,21 @@ anything unknown falls back to the catalog.
 
 ## 5. State, events, persistence
 
-**In-memory `state` (`app.js:93`):** `user`, `theme`, `catalogView`, `filters`
+**In-memory `state` (`app.js:93`):** `user`, `catalogView`, `filters`
 (query/page/limit/year/rating/type/sort/genre/country), `favorites` (Set),
 `marks` (Map), search abort/timer/request-id, `accountTab`, `socialPages`,
-catalog cache. The `state` object stays in `app.js`; `social-state.js` receives
-it through `core` and is the writer for favorite/mark refresh and requests,
-while `signOut` still clears both collections. Feature-local state stays inside
-its module (for example `modal-ui.js` owns the modal trigger/background,
-`movie-page.js` owns the active render and theme lifecycle, and
-`catalog-cards.js` owns the active preview panel/theme).
+catalog cache. There is no theme field or user theme preference. The `state`
+object stays in `app.js`; `social-state.js` receives it through `core` and is the
+writer for favorite/mark refresh and requests, while `signOut` still clears both
+collections. Feature-local state stays inside its module (for example
+`modal-ui.js` owns the modal trigger/background, `movie-page.js` owns the active
+movie render and route theme lifecycle, `catalog-cards.js` owns the active
+preview panel/theme, and `profile.js` owns the active public-profile view and
+banner theme).
 
-**Persisted in `localStorage`:** `treviewer.theme`, `treviewer.catalogView`,
-`treviewer.user` (id + display name cache only).
+**Persisted in `localStorage`:** `treviewer.catalogView` and `treviewer.user`
+(id + display name cache only). No theme preference is persisted; only catalog
+view persistence remains.
 
 **Session:** HttpOnly cookie set by the API (30 days). JS never sees the token.
 All mutating requests carry `X-Requested-With: treviewer`.
@@ -1477,7 +1524,7 @@ All paths are relative (`CONFIG.apiBaseUrl`), responses unwrapped from `{ data }
 | Collections | `GET /api/v1/movies/collections?genre=<encoded genre>` (owned by `genre-collections.js`, `auth:false`; no pagination parameters — the up-to-100 result is paged client-side in fixed 25-card pages) |
 | Movie | `GET /api/v1/movies/:id`, `GET /api/v1/movies/:id/comments` (initial fetch in `movie-page.js`, `auth:false`), `GET /api/v1/movies/:id/player` (owned by `player.js`, `auth:false`) |
 | Comments | `POST /api/v1/movies/:id/comments`, `PATCH/DELETE /api/v1/comments/:id` |
-| Profile/users | `GET /api/v1/users/:id`, `GET /api/v1/users/:id/public-key` |
+| Profile/users | `GET /api/v1/users/:id` (optional server-validated `banner_palette` alongside `banner_url`), `GET /api/v1/users/:id/public-key` |
 | Settings | `PATCH /api/v1/me`, `PUT /api/v1/me/password`, `POST /api/v1/me/delete` (owned by `account-shell.js`) |
 | Favorites | `GET /api/v1/me/favorites?page=1&limit=50`, `PUT/DELETE /api/v1/me/favorites/:id` (state/request handling owned by `social-state.js`; list rendering by `account-tabs.js`) |
 | Marks | `GET /api/v1/me/marks?page=1&limit=50`, `PUT /api/v1/me/marks/:id` (state/request handling owned by `social-state.js` and reused by the fallback mark picker; list/removal by `account-tabs.js`) |
@@ -1488,7 +1535,12 @@ All paths are relative (`CONFIG.apiBaseUrl`), responses unwrapped from `{ data }
 | Realtime | `GET /api/v1/me/events` (SSE) |
 
 Note: `profile.js` also uses `/api/v1/me/reviews` and tag/review endpoints; the
-README's endpoint table is the canonical high-level list.
+README's endpoint table is the canonical high-level list. `banner_palette` is an
+optional additive field on profile responses that already return `banner_url`;
+it is derived server-side from the stored banner, is omitted when the banner is
+absent/invalid/undecodable, and does not change existing fields or response
+compatibility. The frontend falls back to the ordinary dark profile when it is
+missing or invalid.
 
 ---
 
@@ -1519,18 +1571,18 @@ README's endpoint table is the canonical high-level list.
 | Catalog results/preview/cards | `catalog-search.js` `renderSearchResults` (`343`); `catalog-cards.js` `openCatalogPreview` (`97`), `posterElement` (`180`), `createMovieCard` (`243`), and isolated preview-panel theming; app adapters at `app.js:1086–1152`; `tests/catalog.test.js`, `tests/catalog-theme.test.js` |
 | Missing catalog fields or posters | `catalog-search.js` `isCompleteCatalogMovie` (`326`); `app.js` `posterUrls` (`1106`); `catalog-cards.js` poster render/fallback; `tests/catalog.test.js` |
 | Genre collections | `genre-collections.js` `decorateGenreTile` (`295`: wrapping, pointer/focus and WAAPI handoff), `handleMotionPreference` (`104`), `createCollectionAmbient` (`590`), `matchRoute` (`213`), `titleForRoute` (`245`), `renderCollections` (`643`), `fetchCollection` (`742`), `normalizeCollectionMovies` (`751`), `collectionPageCount` (`783`), `renderCollectionPagination` (`818`), `goToCollectionPage` (`878`), `renderCollectionResults` (`908`), `renderCollectionError` (`963`), `renderCollection` (`1027`); adapters `app.js:1018–1054`; `tests/catalog.test.js` |
-| Movie page loading/composition/theme | `movie-page.js` `render` (`106`), `reset` (`73`), loading shell (106–126), exact movie/comments requests (128–149), current-render/stale guard (44–51, 151–153, 195–197), composition order (155–193), `applyRouteTheme` (`79`) for shared route-root apply/reset, watch/social (199–207), error/retry (208–244); shared validation/apply primitives `createMovieTheme` (`app.js:338`)/`applyMovieTheme` (`388`)/`clearMovieTheme` (`373`); adapter `renderMovie` (`app.js:1343–1345`); `movie-detail.js` `createDetailHero` (`28`), `createPeople` (`244`), `createMarkSection` (`367`); app adapters `app.js:1347–1357`; route/preview theme CSS in `styles.css:421–968`; `tests/player.test.js`, `tests/catalog-theme.test.js` |
+| Movie page loading/composition/theme | `movie-page.js` `render` (`106`), `reset` (`73`), loading shell (106–126), exact movie/comments requests (128–149), current-render/stale guard (44–51, 151–153, 195–197), composition order (155–193), `applyRouteTheme` (`79`) for shared route-root apply/reset, watch/social (199–207), error/retry (208–244); shared validation/apply primitives `createMovieTheme` (`app.js:338`)/`applyMovieTheme` (`388`)/`clearMovieTheme` (`373`); adapter `renderMovie` (`app.js:1343–1345`); `movie-detail.js` `createDetailHero` (`28`), `createPeople` (`244`), `createMarkSection` (`367`); app adapters `app.js:1347–1357`; movie/preview theme CSS in `styles.css:397–1140`, profile banner theme CSS in `styles.css:1366–1596`; `tests/player.test.js`, `tests/catalog-theme.test.js`, `tests/image-theme-ui.test.js` |
 | Player blank/untrusted | `player.js` `render` (`25`), `fetchPlayerUrl` (`58`), `createPlayerFrame` (`79`), `loadPlayer` (`93`); adapter `createPlayerSection` (`app.js:1256–1258`); `trustedPlayerOrigins` in `config.js`, `frame-src` in `index.html` |
 | Comments/replies/edit/delete | `comments.js` `render` (`28`), `buildCommentTree` (`152`), `createCommentThread` (`178`), `openReplyForm` (`211`), `createCommentForm` (`296`), `validate` (`379`), `editComment` (`447`), `deleteComment` (`510`); adapter `validateComment` (`app.js:1251–1253`); `tests/comments.test.js` |
 | Login/register/session | `auth.js` `open` (`38`); adapter `openAuthModal` (`app.js:1284–1286`); `restoreSession` (`694`), `setSession` (`652`), `signOut` (`670`); call sites in `requireAuth` (`720`, callback `730`), header (`735`, callback `755`), comments guest prompt (`comments.js:62`), mobile guard (`app.js:1422`); `tests/auth.test.js` |
 | Favorites/marks/friends lists | `account-tabs.js` `renderFavorites` (`27`), `renderMarks` (`54`), `removeMarks` (`105`), `renderFriends` (`133`), `openFriendMessage` (`197`); adapters `renderFavoritesTab` (`app.js:1332`), `renderMarksTab` (`app.js:1336`), `renderFriendsTab` (`app.js:1340`); dispatch `ext.accountShell.renderTab` (`account-shell.js:214–254`); `tests/account.test.js` |
 | Favorite/mark state and requests | `social-state.js` `refreshSocialState` (`23`), `toggleFavorite` (`141`), `isValidMark` (`194`), `setMark` (`201`); app adapters `app.js:1229–1249`; movie-detail callbacks `app.js:1501–1506`; callers `restoreSession` (`app.js:694`), signed-in `renderMovie` (`movie-page.js:223–225`), post-login auth; `tests/social-state.test.js` |
 | Account shell/profile settings/delete | `account-shell.js` `render` (`35`), `renderTab` (`214`), `createProfileTab` (`256`), `openDeleteAccountModal` (`588`); adapter `renderAccount` (`app.js:1324–1328`); `tests/account.test.js` |
-| Profile page/settings/avatar | `profile.js`; `renderUser` (`188`), `createSettingsPanel` (`677`) |
+| Profile page/settings/avatar | `profile.js`; `renderUser` (`261`), `bannerThemeUrl` (`212`), `applyProfileTheme` (`238`), `createSettingsPanel` (`769`) |
 | Reviews/tags | `profile.js`; `createReviewSection` (`311`), `createTagSection` (`442`), `renderMyReviews` (`718`) |
 | Messaging/keys/notifications/share | `messenger.js`; keys 75–268, realtime 332–684, notifications 685–890, share 1299–1400 |
 | Encryption bug | `crypto.js` (all) |
-| Theme/responsive/layout | `styles.css` tokens at top, responsive block at 525 |
+| Theme/responsive/layout | permanent dark tokens on `:root`; movie route theme (`397–926`), catalog preview theme (`927–1140`), public-profile banner theme (`1366–1596`), responsive block at `1220` |
 | CSP / allowed origins | `index.html` meta, `config.js` |
 | Docker/proxy/SSE buffering | `Dockerfile`, `docker/default.conf.template` |
 | CI/release/packaging | `.github/workflows/ci.yml`, `release.yml`, `package.json` |
@@ -1593,7 +1645,11 @@ README's endpoint table is the canonical high-level list.
   shared route-root theme lifecycle; route parsing, `setMain`, session,
   shared DOM primitives, the shared theme primitives and the other feature
   implementations stay where they are. The preview-panel theming is scoped
-  inside `catalog-cards.js` and does not recolor the catalog page. The modal extraction moved only modal
+  inside `catalog-cards.js` and does not recolor the catalog page. The
+  public-profile banner theme is owned by `profile.js`, guarded by its active
+  view plus the current `#/user/<id>` route; a missing/invalid palette or banner,
+  a stale response, or leaving the route removes it and keeps the dark profile.
+  The modal extraction moved only modal
   mechanics, confirmation composition and private trigger/background state; the
   keyboard handler, toast primitives, auth/profile route entry points and their
   callers stay in `app.js`.
