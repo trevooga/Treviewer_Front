@@ -185,8 +185,99 @@ function feature(core) {
 
     // ---------- Публичный профиль ----------
 
+    // Активный рендер профиля: поздние ответы могут менять только тот
+    // .user-page, который всё ещё принадлежит текущему маршруту профиля.
+    let activeUserView = null;
+
+    function isActiveUserView(view, id) {
+        return Boolean(
+            view &&
+                activeUserView === view &&
+                Number(view.id) === Number(id) &&
+                view.page?.isConnected === true
+        );
+    }
+
+    function isCurrentUserRoute(id) {
+        if (typeof core.currentRoute !== "function") {
+            return false;
+        }
+
+        const route = core.currentRoute();
+        return Boolean(route && route.kind === "user" && Number(route.id) === Number(id));
+    }
+
+    // Тему профиля можно менять, только пока это тот самый связанный рендер
+    // и маршрут всё ещё указывает на него. Иначе поздний ответ не должен
+    // ни применять, ни очищать тему чужого представления.
+    function ownsActiveProfileView(view, id) {
+        return isActiveUserView(view, id) && isCurrentUserRoute(id);
+    }
+
+    // Обложка используется как CSS-фон только из доверенного media origin
+    // и только по пути обложки этого профиля: API-маршрут баннера (с
+    // cache-busting query) или прежний /media/banners/<filename>. Аватары,
+    // чужие ID и произвольные URL не подходят.
+    function bannerThemeUrl(profile, id) {
+        const raw = profile?.banner_url;
+        if (typeof raw !== "string" || !raw.trim()) {
+            return "";
+        }
+
+        let url;
+        let api;
+        try {
+            url = new URL(core.mediaUrl(raw));
+            api = new URL(core.CONFIG.apiBaseUrl);
+        } catch {
+            return "";
+        }
+
+        if (
+            (url.protocol !== "https:" && url.protocol !== "http:") ||
+            url.origin !== api.origin ||
+            url.username ||
+            url.password
+        ) {
+            return "";
+        }
+
+        const apiBannerPath = `/api/v1/users/${Number(id)}/banner`;
+        const isApiBanner = url.pathname === apiBannerPath;
+        const isMediaBanner = /^\/media\/banners\/[^/]+$/i.test(url.pathname);
+
+        return isApiBanner || isMediaBanner ? url.href : "";
+    }
+
+    function applyProfileTheme(view, id, profile) {
+        if (!ownsActiveProfileView(view, id)) {
+            return false;
+        }
+
+        if (Number(profile?.id) !== Number(id)) {
+            core.clearMovieTheme(view.page);
+            return false;
+        }
+
+        const poster = bannerThemeUrl(profile, id);
+        const theme = poster
+            ? core.createMovieTheme({ palette: profile?.banner_palette, poster })
+            : null;
+
+        if (!theme) {
+            core.clearMovieTheme(view.page);
+            return false;
+        }
+
+        return core.applyMovieTheme(view.page, theme);
+    }
+
     async function renderUser(id) {
-        const page = core.setMain(node("div", { className: "user-page" }, core.createSkeletons(1)));
+        const targetId = Number(id);
+        const page = node("div", { className: "user-page" }, core.createSkeletons(1));
+        const view = { id: targetId, page };
+        activeUserView = view;
+        core.setMain(page);
 
         try {
             const [profile, reviews, tags] = await Promise.all([
@@ -194,6 +285,10 @@ function feature(core) {
                 api(`/api/v1/users/${id}/reviews?page=1&limit=50`, { auth: false }),
                 api(`/api/v1/users/${id}/tags?page=1&limit=50`, { auth: false }),
             ]);
+
+            if (!isActiveUserView(view, targetId)) {
+                return;
+            }
 
             const movieIds = new Set([
                 ...reviews.map((r) => r.art_id),
@@ -204,8 +299,19 @@ function feature(core) {
             }
 
             const movies = new Map(await core.fetchMovieEntries([...movieIds]));
+
+            if (!isActiveUserView(view, targetId)) {
+                return;
+            }
+
             page.replaceChildren(...buildUserPage(profile, reviews, tags, movies));
+            applyProfileTheme(view, targetId, profile);
         } catch (error) {
+            if (!ownsActiveProfileView(view, targetId)) {
+                return;
+            }
+
+            core.clearMovieTheme(page);
             page.replaceChildren(node("div", { className: "error-state", text: readApiError(error, "Профиль не найден.") }));
         }
     }
